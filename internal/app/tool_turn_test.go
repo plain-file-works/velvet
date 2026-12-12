@@ -60,7 +60,7 @@ func TestReasoningSurvivesReopenAndCopy(t *testing.T) {
 		t.Fatalf("tool continuation changed after reopening: %s, %v", raw(restoredToolInput), err)
 	}
 
-	final := api.Reply{Text: "done", Reasoning: []json.RawMessage{raw(obj{"type": "reasoning", "id": "final-reasoning"})}}
+	final := api.Reply{Text: "done", Reasoning: []json.RawMessage{raw(obj{"type": "reasoning", "encrypted_content": "final-reasoning"})}}
 	if err = s.assistantMessage(final); err != nil {
 		t.Fatal(err)
 	}

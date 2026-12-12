@@ -111,7 +111,7 @@ func TestFailedSummarizerPreservesArchive(t *testing.T) {
 				}
 				summaries.Add(1)
 				if kind == "reasoning only" {
-					writeCompactionEvent(w, obj{"type": "response.completed", "response": obj{"output": []obj{{"type": "reasoning", "id": "thinking"}}}})
+					writeCompactionEvent(w, obj{"type": "response.completed", "response": obj{"output": []obj{{"type": "reasoning", "encrypted_content": "thinking"}}}})
 					return
 				}
 				writeCompactionEvent(w, obj{"type": "response.output_text.delta", "delta": "Incomplete handoff."})

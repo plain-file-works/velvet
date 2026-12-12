@@ -66,11 +66,11 @@ func TestEditedCopyCompaction(t *testing.T) {
 	message := func(role, text string) { t.Helper(); check(s.message(role, text, "")) }
 	// reasoning gives each tool batch distinct provider fields so the test can
 	// detect what is redacted in the summary and what survives replay.
-	reasoning := func(id string) json.RawMessage {
+	reasoning := func(label string) json.RawMessage {
 		return raw(obj{
-			"type": "reasoning", "id": id + "-reasoning",
-			"encrypted_content": "opaque-" + id,
-			"summary":           []obj{{"type": "summary_text", "text": "private-thought-" + id}},
+			"type":              "reasoning",
+			"encrypted_content": "opaque-" + label,
+			"summary":           []obj{{"type": "summary_text", "text": "private-thought-" + label}},
 		})
 	}
 	// tool writes a fixture, performs a real file read, and stores its call and result together.
@@ -188,7 +188,7 @@ func TestEditedCopyCompaction(t *testing.T) {
 			switch v.Type {
 			case "reasoning":
 				if replayedReasoning || !bytes.Equal(p, reasoning("recent-call")) {
-					t.Fatal("continuation must replay only the retained native reasoning item")
+					t.Fatal("continuation must replay only the retained reasoning item")
 				}
 				replayedReasoning = true
 			case "function_call":

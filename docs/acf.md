@@ -47,7 +47,7 @@ A `message` object has `role` (`user` or `assistant`) and `content`. `content` i
 
 A tool batch is an assistant message with its `tool_use` blocks, followed by a user-role message containing only the corresponding `tool_result` blocks in call order. `tool_use_id` matches the call's `id`.
 
-An assistant message may include `reasoning`, an array of Responses API `reasoning` objects in their original order. The objects can contain text summaries or encrypted content.
+An assistant message may include `reasoning`, an array of Responses API `reasoning` objects in their original order. Velvet omits the provider-local top-level `id` from each incoming reasoning object and preserves the other fields, including `summary` and `encrypted_content`.
 
 ## Resources
 

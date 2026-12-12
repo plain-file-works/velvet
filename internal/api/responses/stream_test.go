@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"velvet/internal/api"
@@ -47,7 +46,7 @@ func TestSearchStreamCompletesWithoutFinalOutput(t *testing.T) {
 
 data: {"type":"response.output_item.done","output_index":0,"item":{"type":"web_search_call","status":"completed"}}
 
-data: {"type":"response.output_item.done","output_index":2,"item":{"type":"reasoning","id":"retained"}}
+data: {"type":"response.output_item.done","output_index":2,"item":{"type":"reasoning","id":"server-only","encrypted_content":"retained","summary":[{"type":"summary_text","text":"brief"}],"status":"completed"}}
 
 data: {"type":"response.completed","response":{"output":[]}}
 
@@ -56,8 +55,17 @@ data: {"type":"response.completed","response":{"output":[]}}
 	defer srv.Close()
 	// Ignore text deltas so the assertions can focus on the reconstructed output items.
 	a, err := (Adapter{Client: srv.Client(), URL: srv.URL}).Stream(t.Context(), json.RawMessage("{}"), func(api.Delta) {})
-	if err != nil || a.Text != "Found it." || len(a.Reasoning) != 1 || !strings.Contains(string(a.Reasoning[0]), "retained") {
+	if err != nil || a.Text != "Found it." || len(a.Reasoning) != 1 {
 		t.Fatalf("unexpected search result: %+v, %v", a, err)
+	}
+	// Only the provider-local ID should disappear before the item enters history.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(a.Reasoning[0], &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["id"] != nil || string(fields["type"]) != `"reasoning"` || string(fields["status"]) != `"completed"` ||
+		string(fields["encrypted_content"]) != `"retained"` || string(fields["summary"]) != `[{"type":"summary_text","text":"brief"}]` {
+		t.Fatalf("unexpected reasoning fields: %s", a.Reasoning[0])
 	}
 }
 

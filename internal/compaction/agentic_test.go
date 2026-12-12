@@ -16,8 +16,8 @@ func TestAgenticRedactsHistoricalReasoning(t *testing.T) {
 	for _, test := range []struct {
 		name, item string
 	}{
-		{"text summary", `{"type":"reasoning","id":"private-id","summary":[{"type":"summary_text","text":"private-thought"}]}`},
-		{"encrypted reasoning", `{"type":"reasoning","id":"private-id","encrypted_content":"opaque-reasoning","summary":[]}`},
+		{"text summary", `{"type":"reasoning","summary":[{"type":"summary_text","text":"private-thought"}]}`},
+		{"encrypted reasoning", `{"type":"reasoning","encrypted_content":"opaque-reasoning","summary":[]}`},
 	} {
 		// Check the generated request for each native reasoning representation.
 		t.Run(test.name, func(t *testing.T) {

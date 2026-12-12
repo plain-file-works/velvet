@@ -136,7 +136,7 @@ func (ad Adapter) Stream(ctx context.Context, body json.RawMessage, delta func(a
 	return a, errors.New("stream ended before completion")
 }
 
-// readOutput normalizes completed items and keeps reasoning bytes intact for replay.
+// readOutput normalizes completed items and prepares reasoning for stateless replay.
 func readOutput(a *api.Reply, output []json.RawMessage) error {
 	for _, item := range output {
 		var m struct {
@@ -155,6 +155,20 @@ func readOutput(a *api.Reply, output []json.RawMessage) error {
 		case "function_call":
 			a.Calls = append(a.Calls, api.ToolCall{ID: m.ID, Name: m.Name, Arguments: m.Arguments})
 		case "reasoning":
+			// Another server may try to look up this provider-local ID and return
+			// 404. Keep all other fields, including encrypted content, for replay.
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(item, &fields); err != nil {
+				return err
+			}
+			if _, ok := fields["id"]; ok {
+				delete(fields, "id")
+				cleaned, err := json.Marshal(fields)
+				if err != nil {
+					return err
+				}
+				item = cleaned
+			}
 			a.Reasoning = append(a.Reasoning, item)
 		}
 	}
