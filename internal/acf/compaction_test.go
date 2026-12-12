@@ -82,6 +82,7 @@ func TestRemoveArchiveWithItsResources(t *testing.T) {
 		}
 	}
 	check(w.Close())
+	check(cleaned.Close())
 	var events []Event
 	// collect records the replay sequence and its attachment declarations.
 	collect := func(event Event) { events = append(events, event) }
