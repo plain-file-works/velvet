@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"velvet/internal/tui/i18n"
 
 	"velvet/internal/tui"
@@ -48,7 +47,7 @@ type connectionConfig struct {
 // readConfig loads the shared settings or supplies the first-run connections.
 func readConfig(path string) (config, error) {
 	var cfg config
-	b, err := os.ReadFile(path)
+	b, err := readLocalFile(path)
 	switch {
 	case err == nil:
 		if err := toml.Unmarshal(b, &cfg); err != nil {
@@ -328,14 +327,11 @@ func updateConnection(path, name string, edit func(*connectionConfig)) (connecti
 // updateConfig serializes settings edits and publishes each change against the latest saved config.
 func updateConfig(path string, edit func(*config) error) error {
 	// Atomic replacement changes the config inode. A separate lock remains shared by all writers.
-	lock, err := os.OpenFile(filepath.Join(filepath.Dir(path), "config.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := openLocalLock(filepath.Join(filepath.Dir(path), "config.lock"))
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
 	cfg, err := readConfig(path)
 	if err != nil {
 		return err

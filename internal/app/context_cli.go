@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
 	"velvet/internal/acf"
@@ -24,7 +23,7 @@ func writeContext(out io.Writer, path, dir string, cfg config) error {
 	if profile.Type == "chatgpt" {
 		// OAuth stores the selected model separately. Read only that field so
 		// export does not resolve or refresh credentials.
-		data, err := os.ReadFile(filepath.Join(dir, "oauth.json"))
+		data, err := readLocalFile(filepath.Join(dir, "oauth.json"))
 		if err != nil {
 			return err
 		}

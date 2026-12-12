@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -89,7 +88,11 @@ func parseCommands(raw json.RawMessage) ([]commandSpec, error) {
 		}
 		specs = append(specs, spec)
 	}
-	return joinHeredocs(specs), nil
+	// PowerShell receives its commands verbatim. Only Bash uses split heredocs.
+	if runtime.GOOS != "windows" {
+		specs = joinHeredocs(specs)
+	}
+	return specs, nil
 }
 
 var heredocStart = regexp.MustCompile(`(?:^|[^<])<<-?\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_./-]+))`)
@@ -158,24 +161,14 @@ func executeCommand(parent context.Context, dir string, spec commandSpec) operat
 	}
 	op := operation{Query: query}
 	var cmd *exec.Cmd
-	// Structured commands preserve argument boundaries. String commands use
-	// Bash because pipelines and redirections are part of that input form.
+	// Structured commands preserve argument boundaries, while strings use the platform's shell.
 	if spec.direct {
 		cmd = exec.CommandContext(ctx, spec.command, spec.args...)
 	} else {
-		cmd = exec.CommandContext(ctx, "/bin/bash", "-c", spec.command)
+		cmd = shellCommand(ctx, spec.command)
 	}
 	cmd.Dir = dir
-	// Cancel the whole process group so children waiting behind the shell also stop.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// Stop the entire command group on cancellation and tolerate a group that has already exited.
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
+	configureCommandCancellation(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr commandOutput
 	cmd.Stdout = &stdout

@@ -13,7 +13,10 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -89,5 +92,40 @@ func TestOAuthPlanLogin(t *testing.T) {
 	})
 	if e != nil || a.Subject != "tester" || a.Client != "issued" {
 		t.Fatalf("registration failed: %v", e)
+	}
+}
+
+// TestOAuthRefreshIsSerialized ensures concurrent opens share one token rotation.
+func TestOAuthRefreshIsSerialized(t *testing.T) {
+	dir := t.TempDir()
+	account := account{Host: "fixture-host", Client: "fixture-client", Model: "fixture-model",
+		Tokens: tokens{Refresh: "original-refresh", Scope: "chatgpt.tokens.use.direct"}}
+	if err := atomicSave(filepath.Join(dir, "oauth.json"), raw(account)); err != nil {
+		t.Fatal(err)
+	}
+	var refreshes atomic.Int32
+	previous := httpClient
+	defer func() { httpClient = previous }()
+	httpClient = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "auth.openai.com" || r.URL.Path != "/api/accounts/oauth/token" {
+			return nil, fmt.Errorf("unexpected OAuth endpoint: %s", r.URL)
+		}
+		refreshes.Add(1)
+		// Leave time for the other caller to reach the file lock during the exchange.
+		time.Sleep(100 * time.Millisecond)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"access_token":"fresh-access","refresh_token":"fresh-refresh","expires_in":3600}`))}, nil
+	})}
+	var calls sync.WaitGroup
+	for range 2 {
+		calls.Go(func() {
+			access, model, err := oauth(dir, false, false)
+			if err != nil || access != "fresh-access" || model != "fixture-model" {
+				t.Errorf("OAuth did not return the saved refresh result: %q %q %v", access, model, err)
+			}
+		})
+	}
+	calls.Wait()
+	if got := refreshes.Load(); got != 1 {
+		t.Fatalf("expected one token exchange, got %d", got)
 	}
 }

@@ -18,7 +18,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 	"velvet/internal/tui/i18n"
 )
@@ -61,7 +60,7 @@ func atomicSave(path string, data []byte) error {
 	if e = f.Close(); e != nil {
 		return e
 	}
-	return os.Rename(f.Name(), path)
+	return replaceLocalFile(f.Name(), path)
 }
 
 // randomURL generates a URL-safe random value for the browser authorization exchange.
@@ -206,16 +205,13 @@ func oauthAccount(dir string, force, interactive, selectModel bool, lang i18n.La
 	defer cancel()
 	path := filepath.Join(dir, "oauth.json")
 	var a account
-	lock, e := os.OpenFile(filepath.Join(dir, "auth.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	// Refresh can rotate the token. Serialize the read, exchange and save across processes.
+	lock, e := openLocalLock(filepath.Join(dir, "auth.lock"))
 	if e != nil {
 		return "", "", e
 	}
 	defer lock.Close()
-	// Refresh can rotate the token. Serialize the read, exchange and save across processes.
-	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); e != nil {
-		return "", "", e
-	}
-	b, e := os.ReadFile(path)
+	b, e := readLocalFile(path)
 	if e == nil {
 		if e = json.Unmarshal(b, &a); e != nil {
 			return "", "", e
