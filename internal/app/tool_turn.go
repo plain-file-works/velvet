@@ -76,7 +76,7 @@ func (m *ui) startTools(batch *toolBatch) tea.Cmd {
 	m.cancel = cancel
 	m.busy = true
 	m.status = m.Lang.T("running_tools")
-	path := m.s.projectDir()
+	path := m.s.workingDir()
 	for _, call := range batch.calls {
 		if call.Function.Name == "ask_question" {
 			return interactiveBatch(ctx, path, batch)

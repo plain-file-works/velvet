@@ -81,7 +81,7 @@ func TestResponsesWireBytes(t *testing.T) {
 			override := "Fixture instructions."
 			state := requestContext{limit: scenario.limit, systemPromptOverride: &override,
 				profile: connectionConfig{Type: scenario.connection, ReasoningEffort: map[string]string{"fixture": "low"}}}
-			if _, err := respond(t.Context(), server.URL, "", "fixture", s.projectDir(), input, func(streamDelta) {}, &state); err != nil {
+			if _, err := respond(t.Context(), server.URL, "", "fixture", s.workingDir(), input, func(streamDelta) {}, &state); err != nil {
 				t.Fatal(err)
 			}
 			capture.Lock()

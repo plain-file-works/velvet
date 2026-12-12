@@ -8,12 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"reflect"
-	"velvet/internal/tui"
 )
 
-// TestKilledWriter checks lock exclusion and recovery of the last streamed checkpoint after
+// TestKilledWriter checks lock exclusion and recovery of the saved prompt after
 // forcibly stopping a writer.
 func TestKilledWriter(t *testing.T) {
 	if path := os.Getenv("AC_TEST_BUNDLE"); path != "" {
@@ -24,11 +21,9 @@ func TestKilledWriter(t *testing.T) {
 		if e = s.message("user", "Question", ""); e != nil {
 			t.Fatal(e)
 		}
-		for _, v := range []string{"first", "first second"} {
-			if e = s.file.Checkpoint(v); e != nil {
-				t.Fatal(e)
-			}
-		}
+		m := &ui{s: s, busy: true}
+		m.Update(chunk{text: "first"})
+		m.Update(chunk{text: " second"})
 		fmt.Println("committed")
 		time.Sleep(time.Minute)
 		return
@@ -46,7 +41,7 @@ func TestKilledWriter(t *testing.T) {
 	defer cmd.Process.Kill()
 	sc := bufio.NewScanner(out)
 	if !sc.Scan() || sc.Text() != "committed" {
-		t.Fatal("missing checkpoint", sc.Text())
+		t.Fatal("missing writer signal", sc.Text())
 	}
 	if s, e := openSession(path); e == nil {
 		s.file.Close()
@@ -69,7 +64,7 @@ func TestKilledWriter(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if len(s.lines) != 2 || !reflect.DeepEqual(s.lines[1], tui.Line{Role: "interrupted", Text: "first second"}) || len(s.turns) != 1 {
+		if len(s.lines) != 1 || s.lines[0].Text != "Question" || len(s.turns) != 1 {
 			t.Fatal("invalid recovered history")
 		}
 		s.file.Close()

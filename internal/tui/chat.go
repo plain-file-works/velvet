@@ -146,7 +146,7 @@ type Chat struct {
 	ContextEstimated                      bool
 	SummaryRows                           map[int]int // Maps visible disclosure rows to history entry indices.
 	Images                                []acf.Attachment
-	Path, ProjectDir, Model, Mode, Status string
+	Path, WorkingDir, Model, Mode, Status string
 	Transcript                            bool
 }
 
@@ -181,7 +181,7 @@ func (m *Chat) View(history HistoryFrame, w int) string {
 	title := strings.TrimSuffix(filepath.Base(m.Path), ".acf.zip")
 	// Leave half the row for the context indicator and other session details.
 	title = ansi.Truncate(singleLine(title), max(1, w/2), "…")
-	header := []string{title, singleLine(m.ProjectDir), singleLine(m.Model), singleLine(m.Mode)}
+	header := []string{title, singleLine(m.WorkingDir), singleLine(m.Model), singleLine(m.Mode)}
 	if m.Transcript {
 		header = append(header, m.Lang.T("transcript_title"))
 	}

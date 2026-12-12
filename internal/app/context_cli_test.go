@@ -28,11 +28,11 @@ func TestContextMatchesSentRequest(t *testing.T) {
 	}
 	defer s.file.Close()
 	// Rules come from the selected project even when the archive lives elsewhere.
-	projectDir := t.TempDir()
-	if err := s.setProjectDir(projectDir); err != nil {
+	workingDir := t.TempDir()
+	if err := s.setWorkingDir(workingDir); err != nil {
 		t.Fatal(err)
 	}
-	rulesPath := filepath.Join(projectDir, "AGENTS.md")
+	rulesPath := filepath.Join(workingDir, "AGENTS.md")
 	if err := os.WriteFile(rulesPath, []byte("Original project rules."), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestContextMatchesSentRequest(t *testing.T) {
 	state := requestContext{profile: profile, limit: profile.MaxInputTokens[profile.Model], window: s.compactWindow()}
 	// discard ignores the streamed answer because this test checks the request only.
 	discard := func(streamDelta) {}
-	if _, err := respond(t.Context(), server.URL, "", profile.Model, s.projectDir(), input, discard, &state); err != nil {
+	if _, err := respond(t.Context(), server.URL, "", profile.Model, s.workingDir(), input, discard, &state); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(exported.Bytes(), <-sent) {
@@ -112,7 +112,7 @@ func TestContextMatchesSentRequest(t *testing.T) {
 	if err := os.WriteFile(rulesPath, []byte("Revised project rules."), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := respond(t.Context(), server.URL, "", profile.Model, s.projectDir(), input, discard, &state); err != nil {
+	if _, err := respond(t.Context(), server.URL, "", profile.Model, s.workingDir(), input, discard, &state); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(exported.Bytes(), <-sent) {

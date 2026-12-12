@@ -35,7 +35,7 @@ func TestReasoningSurvivesReopenAndCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.saveToolRound(a, calls, runTools(context.Background(), s.projectDir(), calls)); err != nil {
+	if err = s.saveToolRound(a, calls, runTools(context.Background(), s.workingDir(), calls)); err != nil {
 		t.Fatal(err)
 	}
 	live, err := s.inputFor()
@@ -233,7 +233,7 @@ func TestInvalidToolCallAfterReview(t *testing.T) {
 				!strings.Contains(savedJournal(t, path), scenario.wantError) {
 				t.Fatalf("expected the linked dispatch error in ACF, got %+v", out)
 			}
-			if _, err := os.Stat(filepath.Join(s.projectDir(), "marker")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(s.workingDir(), "marker")); !os.IsNotExist(err) {
 				t.Fatalf("invalid tool call affected the workspace: %v", err)
 			}
 		})

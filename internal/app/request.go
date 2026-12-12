@@ -48,16 +48,16 @@ type streamDelta struct {
 
 // chatInstructions builds the system prompt for a turn or an offline export.
 // A present archive override supplies the complete prompt, even when empty.
-func chatInstructions(workDir string, override *string, conversationRules string) (string, error) {
+func chatInstructions(workingDir string, override *string, conversationRules string) (string, error) {
 	if override != nil {
 		return *override, nil
 	}
 	homeDir, _ := os.UserHomeDir()
-	rules, err := prompt.LoadRules(homeDir, workDir, conversationRules)
+	rules, err := prompt.LoadRules(homeDir, workingDir, conversationRules)
 	if err != nil {
 		return "", fmt.Errorf("load AGENTS.md rules: %w", err)
 	}
-	return prompt.Build(workDir, runtime.GOOS, time.Now(), rules), nil
+	return prompt.Build(workingDir, runtime.GOOS, time.Now(), rules), nil
 }
 
 // chatRequest supplies the common chat options. An empty effort uses the provider default.
@@ -104,7 +104,7 @@ func streamRequest(ctx context.Context, adapter api.Adapter, request api.Request
 
 // respond prepares and streams a chat request. An input overflow before output
 // allows one smaller retry using the same history and the normal summarizer.
-func respond(ctx context.Context, url, key, model, workDir string, input []api.Message, delta func(streamDelta), state *requestContext) (api.Reply, error) {
+func respond(ctx context.Context, url, key, model, workingDir string, input []api.Message, delta func(streamDelta), state *requestContext) (api.Reply, error) {
 	var override *string
 	var effort, protocol, conversationRules string
 	var instructions *string
@@ -117,7 +117,7 @@ func respond(ctx context.Context, url, key, model, workDir string, input []api.M
 	}
 	// A tool continuation reuses the prompt that was sent before running tools.
 	if instructions == nil {
-		text, err := chatInstructions(workDir, override, conversationRules)
+		text, err := chatInstructions(workingDir, override, conversationRules)
 		if err != nil {
 			return api.Reply{}, err
 		}

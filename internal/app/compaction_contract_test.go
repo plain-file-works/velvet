@@ -123,8 +123,8 @@ func TestFailedSummarizerPreservesArchive(t *testing.T) {
 			defer server.Close()
 			state := requestContext{limit: 12000, window: s.compactWindow(), saveCompaction: s.saveCompaction}
 			// Ignore chat deltas because this test asserts the saved transcript and wire requests.
-			_, err = respond(ctx, server.URL, "", "test", s.projectDir(), input, func(streamDelta) {}, &state)
-			if kind == "reasoning only" && (err == nil || !strings.Contains(err.Error(), "empty summary")) {
+			_, err = respond(ctx, server.URL, "", "test", s.workingDir(), input, func(streamDelta) {}, &state)
+			if kind == "reasoning only" && (err == nil || !strings.Contains(err.Error(), "empty completed response")) {
 				t.Fatalf("reasoning-only summary returned %v", err)
 			}
 			if kind != "reasoning only" && !errors.Is(err, context.Canceled) {
@@ -161,9 +161,9 @@ func (s *captureBudget) Compact(_ context.Context, _, _ []api.Message, limit int
 }
 
 // testChatRequest builds the default request envelope for token-budget fixtures.
-func testChatRequest(t *testing.T, model, workDir string) api.Request {
+func testChatRequest(t *testing.T, model, workingDir string) api.Request {
 	t.Helper()
-	instructions, err := chatInstructions(workDir, nil, "")
+	instructions, err := chatInstructions(workingDir, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,9 +173,9 @@ func testChatRequest(t *testing.T, model, workDir string) api.Request {
 // TestCompactionCalibratesFromCompletedUsage checks decisions on the next
 // request and the exact budget handed to the strategy after an undercount.
 func TestCompactionCalibratesFromCompletedUsage(t *testing.T) {
-	workDir := t.TempDir()
+	workingDir := t.TempDir()
 	model := "test"
-	overhead := api.EstimateJSON(wireBody(t, testChatRequest(t, model, workDir)))
+	overhead := api.EstimateJSON(wireBody(t, testChatRequest(t, model, workingDir)))
 	limit := 4 * (overhead + 4000)
 	previous := compactionUserInput("Measure this short request.")
 	estimated := overhead + compaction.EstimateMessages(previous, modelAdapter("responses", "", "").EstimateMessage)
@@ -202,11 +202,11 @@ func TestCompactionCalibratesFromCompletedUsage(t *testing.T) {
 			state := requestContext{limit: limit, strategy: strategy}
 			// Ignore deltas because the assertions cover paired usage and the next budget.
 			discard := func(streamDelta) {}
-			if _, err := respond(context.Background(), server.URL, "", model, workDir, previous, discard, &state); err != nil ||
+			if _, err := respond(context.Background(), server.URL, "", model, workingDir, previous, discard, &state); err != nil ||
 				state.previousEstimate != estimated || state.previousUsage != scenario.reported || strategy.limit != 0 {
 				t.Fatalf("first request did not capture its estimate and usage: %v", err)
 			}
-			if _, err := respond(context.Background(), server.URL, "", model, workDir, next, discard, &state); err != nil ||
+			if _, err := respond(context.Background(), server.URL, "", model, workingDir, next, discard, &state); err != nil ||
 				strategy.limit != scenario.wantBudget {
 				t.Fatalf("strategy received limit %d, want %d (%v)", strategy.limit, scenario.wantBudget, err)
 			}
@@ -381,8 +381,8 @@ func TestArchiveSystemPromptOverride(t *testing.T) {
 func TestCompactionTriggerUsesFullRequest(t *testing.T) {
 	const model = "test"
 	const limit = 12000
-	workDir := t.TempDir()
-	request := testChatRequest(t, model, workDir)
+	workingDir := t.TempDir()
+	request := testChatRequest(t, model, workingDir)
 	overhead := api.EstimateJSON(wireBody(t, request))
 	blank := compactionUserInput("", "Continue.")
 	// Three ASCII bytes add exactly one estimated token to this text item.
@@ -421,7 +421,7 @@ func TestCompactionTriggerUsesFullRequest(t *testing.T) {
 			state := requestContext{limit: limit}
 			input := compactionUserInput(strings.Repeat("x", scenario.length), "Continue.")
 			// Ignore deltas and count the summary requests received by the provider.
-			_, err := respond(context.Background(), server.URL, "", model, workDir, input, func(streamDelta) {}, &state)
+			_, err := respond(context.Background(), server.URL, "", model, workingDir, input, func(streamDelta) {}, &state)
 			if err != nil || int(summaryRequests.Load()) != scenario.want {
 				t.Fatalf("received %d summary requests, want %d (%v)", summaryRequests.Load(), scenario.want, err)
 			}
@@ -507,10 +507,10 @@ func TestOverflowAfterPruning(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	limit := api.EstimateJSON(wireBody(t, testChatRequest(t, "test", s.projectDir()))) + 16000
+	limit := api.EstimateJSON(wireBody(t, testChatRequest(t, "test", s.workingDir()))) + 16000
 	state := requestContext{limit: limit, window: s.compactWindow(), saveCompaction: s.saveCompaction}
 	// Ignore estimates and inspect the actual requests and saved archive.
-	if _, err := respond(context.Background(), server.URL, "", "test", s.projectDir(), input, func(streamDelta) {}, &state); err != nil ||
+	if _, err := respond(context.Background(), server.URL, "", "test", s.workingDir(), input, func(streamDelta) {}, &state); err != nil ||
 		summaries.Load() != 2 || chats.Load() != 2 {
 		t.Fatalf("expected one retry after the initial compaction: %v", err)
 	}

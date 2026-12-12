@@ -9,7 +9,7 @@ import (
 
 // LoadRules renders global, conversation and workspace instructions in that order.
 // Empty instructions omit their heading. Read errors retain the path for the caller.
-func LoadRules(homeDir, projectDir, conversationRules string) (string, error) {
+func LoadRules(homeDir, workingDir, conversationRules string) (string, error) {
 	var globalPath string
 	// An unavailable home directory still allows project-local instructions.
 	if homeDir != "" {
@@ -18,7 +18,7 @@ func LoadRules(homeDir, projectDir, conversationRules string) (string, error) {
 	sources := []struct{ path, heading, text string }{
 		{path: globalPath, heading: "Global AGENTS.md"},
 		{heading: "Conversation AGENTS.md", text: conversationRules},
-		{path: filepath.Join(projectDir, "AGENTS.md"), heading: "Workspace AGENTS.md"},
+		{path: filepath.Join(workingDir, "AGENTS.md"), heading: "Workspace AGENTS.md"},
 	}
 	var sections []string
 	for _, source := range sources {

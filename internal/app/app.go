@@ -154,7 +154,7 @@ func Run() error {
 			m.status = err.Error()
 			continue
 		}
-		dirLabel, dirDetail := s.projectDirLabel(m.Lang)
+		dirLabel, dirDetail := s.workingDirLabel(m.Lang)
 		limitLabel, limitDetail := m.contextLimitLabel()
 		historyModes := []string{m.Lang.T("history_prune"), m.Lang.T("history_keep")}
 		historyIndex := 0
@@ -163,7 +163,7 @@ func Run() error {
 		}
 		action, err := choose(&tui.Picker{
 			Lang: m.Lang, Title: m.Lang.T("settings"),
-			Choices: []string{m.Lang.T("model"), m.Lang.T("reasoning_effort"), m.Lang.T("context_limit"), m.Lang.T("full_history"), m.Lang.T("connection"), m.Lang.T("approvals"), m.Lang.T("project"), m.Lang.T("language")},
+			Choices: []string{m.Lang.T("model"), m.Lang.T("reasoning_effort"), m.Lang.T("context_limit"), m.Lang.T("full_history"), m.Lang.T("connection"), m.Lang.T("approvals"), m.Lang.T("working_dir"), m.Lang.T("language")},
 			Values:  []string{m.model, reasoningLabel(m.Lang, m.profile.ReasoningEffort[m.model]), limitLabel, historyModes[historyIndex], m.mode, m.approvals.label(m.Lang), dirLabel, languageNames[languageIndex(m.Lang)]},
 			Details: map[int]string{settingContextLimit: limitDetail, settingHistory: m.Lang.T("history_setting_detail"), settingProject: dirDetail},
 		})
@@ -207,11 +207,11 @@ func Run() error {
 			continue
 		}
 		if action == settingProject {
-			current := homePath(s.projectDir())
+			current := homePath(s.workingDir())
 			entry := &textEntry{Lang: m.Lang, value: []rune(current), allowSpaces: true, prompt: m.Lang.T("enter_path"), detail: dirDetail}
 			_, err := runScreen(entry)
 			if err == nil && entry.ok && string(entry.value) != current {
-				err = s.setProjectDir(string(entry.value))
+				err = s.setWorkingDir(string(entry.value))
 			}
 			if err != nil {
 				m.status = err.Error()

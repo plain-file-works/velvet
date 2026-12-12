@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 	"strings"
 	"time"
 )
@@ -14,14 +13,14 @@ import (
 // Archive owns the locked ZIP and both journals used for atomic replacements.
 // Optional instructions are read when opening the archive and preserved as ZIP members.
 type Archive struct {
-	path, projectDir           string
-	file                       *os.File
-	systemPromptOverride       *string
-	conversationRules          string
-	lastUserID, partialEventID string
-	messages, archived         []json.RawMessage
-	streaming, keepFullHistory bool
-	historyPending             bool
+	path, workingDir, lastWorkingDir string
+	file                             *os.File
+	systemPromptOverride             *string
+	conversationRules                string
+	lastUserID                       string
+	messages, archived               []json.RawMessage
+	keepFullHistory                  bool
+	historyPending                   bool
 }
 
 // Event contains one decoded journal entry. Archived entries are for display.
@@ -282,15 +281,11 @@ func (s *Archive) appendEvent(kind string, record any, eventID string) {
 	s.messages = append(s.messages, raw(fields))
 }
 
-// Checkpoint publishes the accumulated assistant text as a recoverable interruption. Successive
-// deltas replace that provisional event using the same event ID.
-func (s *Archive) Checkpoint(text string) error {
-	next := s.nextSnapshot()
-	if !s.streaming {
-		next.partialEventID = NewID()
-	}
-	next.appendEvent("annotation", map[string]any{"message_id": s.lastUserID, "annotations": map[string]any{"interrupted_text": text}}, next.partialEventID)
-	next.streaming = true
+// SaveInterruption records the visible text once a stream stops without a usable reply.
+// An annotation keeps the partial answer out of subsequent model requests.
+func (s *Archive) SaveInterruption(text string) error {
+	next := *s
+	next.appendEvent("annotation", map[string]any{"message_id": s.lastUserID, "annotations": map[string]any{"interrupted_text": text}}, NewID())
 	return s.publish(next, nil, nil)
 }
 
@@ -318,16 +313,16 @@ func NewRecord(m Message, model string) Record {
 	return Record{ID: NewID(), Created: time.Now().UTC().Format(time.RFC3339Nano), Model: model, Message: m}
 }
 
-// EndStream keeps the most recent checkpoint as an interruption.
-func (s *Archive) EndStream() bool {
-	active := s.streaming
-	s.streaming = false
-	return active
-}
-
 // Commit publishes attachments and their messages in one snapshot.
 func (s *Archive) Commit(records []Record, attachments []Attachment) error {
-	next := s.nextSnapshot()
+	return s.CommitAt(records, attachments, s.lastWorkingDir)
+}
+
+// CommitAt publishes the prompt and its directory together so a failed save
+// cannot suppress the next directory change notification.
+func (s *Archive) CommitAt(records []Record, attachments []Attachment, dir string) error {
+	next := *s
+	next.lastWorkingDir = dir
 	for _, a := range attachments {
 		next.appendEvent("resource", a.Info, NewID())
 	}
@@ -339,16 +334,6 @@ func (s *Archive) Commit(records []Record, attachments []Attachment) error {
 		}
 	}
 	return s.publish(next, attachments, nil)
-}
-
-// nextSnapshot stages a replacement without overwriting the current checkpoint on failure.
-func (s *Archive) nextSnapshot() Archive {
-	next := *s
-	if s.streaming {
-		next.messages = slices.Clip(s.messages[:len(s.messages)-1])
-		next.streaming = false
-	}
-	return next
 }
 
 // publish adopts the new descriptor once the replacement is visible, including when

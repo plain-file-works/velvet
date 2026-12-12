@@ -38,9 +38,6 @@ func TestImageSurvivesCopyAndReplay(t *testing.T) {
 	if e = s.userMessage("Describe it", []acf.Attachment{a}); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.file.Checkpoint("Hi"); e != nil {
-		t.Fatal(e)
-	}
 	if e = s.message("assistant", "Hi", "example"); e != nil {
 		t.Fatal(e)
 	}
@@ -60,7 +57,7 @@ func TestImageSurvivesCopyAndReplay(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	expected := map[string]bool{"conversation.jsonl": true, "meta/format_version": true, "resources/conversation/" + a.Info.ID + ".png": true}
+	expected := map[string]bool{"conversation.jsonl": true, "meta/format_version": true, "meta/working_dir_last": true, "resources/conversation/" + a.Info.ID + ".png": true}
 	for _, f := range z.File {
 		if !expected[f.Name] {
 			t.Fatalf("unexpected ZIP member %s", f.Name)
@@ -125,7 +122,7 @@ func TestToolImageReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.saveToolRound(a, calls, runTools(context.Background(), s.projectDir(), calls)); err != nil {
+	if err = s.saveToolRound(a, calls, runTools(context.Background(), s.workingDir(), calls)); err != nil {
 		t.Fatal(err)
 	}
 	s.file.Close()

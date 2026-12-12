@@ -115,8 +115,8 @@ func liveRequest(t *testing.T, route liveRoute, s *session, limit int, onDelta f
 	defer cancel()
 	state := requestContext{limit: limit, profile: route.profile, window: s.compactWindow(),
 		systemPromptOverride: s.file.SystemPromptOverride(), conversationRules: s.file.ConversationRules(), saveCompaction: s.saveCompaction}
-	// Pass deltas only to checks that need a real interruption or checkpoint.
-	return respond(ctx, route.endpoint, route.key, route.model, s.projectDir(), input, func(delta streamDelta) {
+	// Pass deltas only to checks that need to interrupt a live response.
+	return respond(ctx, route.endpoint, route.key, route.model, s.workingDir(), input, func(delta streamDelta) {
 		if onDelta != nil {
 			onDelta(cancel, delta)
 		}

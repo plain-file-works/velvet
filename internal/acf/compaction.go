@@ -11,7 +11,7 @@ import (
 // removed from conversation.jsonl once the new ZIP is visible, even if syncing
 // the directory then failed.
 func (s *Archive) CommitCompaction(summary Compaction) (published bool, removed int, err error) {
-	next := s.nextSnapshot()
+	next := *s
 	if next.historyPending {
 		// A user can send and trigger another compaction while the old
 		// history is still being loaded. Stage the cut from the current ZIP.

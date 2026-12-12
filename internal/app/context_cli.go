@@ -46,7 +46,7 @@ func writeContext(out io.Writer, path, dir string, cfg config) error {
 	if err != nil {
 		return err
 	}
-	instructions, err := chatInstructions(s.projectDir(), s.file.SystemPromptOverride(), s.file.ConversationRules())
+	instructions, err := chatInstructions(s.workingDir(), s.file.SystemPromptOverride(), s.file.ConversationRules())
 	if err != nil {
 		return err
 	}

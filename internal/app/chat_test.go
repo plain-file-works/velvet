@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"velvet/internal/acf"
+	"velvet/internal/api"
 	"velvet/internal/compaction"
 	"velvet/internal/tools"
 
@@ -101,7 +102,7 @@ func TestCopyContinuesIndependently(t *testing.T) {
 		t.Fatal(e)
 	}
 	// Collect only visible text to compare the provider's delta with its completed reply.
-	a, e := respond(context.Background(), srv.URL, "test", "test", s.projectDir(), input, func(d streamDelta) { streamed += d.Text }, nil)
+	a, e := respond(context.Background(), srv.URL, "test", "test", s.workingDir(), input, func(d streamDelta) { streamed += d.Text }, nil)
 	if e != nil || streamed != "Hi" || a.Text != "Hi" {
 		t.Fatalf("%v %q", e, streamed)
 	}
@@ -317,7 +318,7 @@ func TestRespondOverflowRecovery(t *testing.T) {
 			}
 			var estimates []int
 			// Keep estimates for both attempts to verify the forced size reduction.
-			result, err := respond(context.Background(), server.URL, "test", "test", s.projectDir(), input, func(update streamDelta) {
+			result, err := respond(context.Background(), server.URL, "test", "test", s.workingDir(), input, func(update streamDelta) {
 				if update.estimate.tokens > 0 {
 					estimates = append(estimates, update.estimate.tokens)
 				}
@@ -486,5 +487,66 @@ func TestContextLimitOverride(t *testing.T) {
 		if limit != tc.override || set != (tc.override > 0) || local["other"] != 16000 || proxy["test"] != 64000 {
 			t.Fatalf("incorrect saved limits: %v, %v", local, proxy)
 		}
+	}
+}
+
+// TestReplyPersistence checks that streaming leaves the saved question intact
+// and that only a successful reply enters the model context after reopening.
+func TestReplyPersistence(t *testing.T) {
+	for _, kind := range []string{"success", "cancel", "error", "invalid call"} {
+		t.Run(kind, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "chat.acf.zip")
+			s, err := openSession(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.file.Close()
+			if err := s.message("user", "Question", ""); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			m := &ui{s: s, busy: true, cancel: cancel}
+			for _, text := range []string{"first", " second"} {
+				m.Update(chunk{text: text})
+				now, err := os.Stat(path)
+				if err != nil || !os.SameFile(before, now) {
+					t.Fatal("delta replaced the archive")
+				}
+			}
+			end := chunk{done: true, a: api.Reply{Text: m.partial}}
+			switch kind {
+			case "cancel":
+				m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+				end.err = context.Canceled
+			case "error":
+				end.err = fmt.Errorf("broken stream")
+			case "invalid call":
+				end.a.Calls = []api.ToolCall{{Name: "read_files"}}
+			}
+			m.Update(end)
+			if m.fatal != nil || m.partial != "" || m.pending != nil {
+				t.Fatalf("unfinished stream: %+v", m.fatal)
+			}
+			if err := s.file.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := openSession(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.file.Close()
+			role, turns := "interrupted", 1
+			if kind == "success" {
+				role, turns = "assistant", 2
+			}
+			if len(reopened.lines) != 2 || reopened.lines[1].Role != role || reopened.lines[1].Text != "first second" || len(reopened.turns) != turns {
+				t.Fatalf("unexpected history: %+v", reopened.lines)
+			}
+		})
 	}
 }

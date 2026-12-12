@@ -205,7 +205,7 @@ func TestLeadingSummaryCanAnchorInterruption(t *testing.T) {
 	if _, _, err := a.CommitCompaction(testSummary(1, "summary")); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Checkpoint("interrupted continuation"); err != nil {
+	if err := a.SaveInterruption("interrupted continuation"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Close(); err != nil {

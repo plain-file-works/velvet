@@ -42,7 +42,7 @@ func TestChatCompletionsExportMatchesRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := requestContext{profile: profile, limit: 128000}
-	reply, err := respond(t.Context(), profile.BaseURL, "", profile.Model, s.projectDir(), input, func(streamDelta) {}, &state)
+	reply, err := respond(t.Context(), profile.BaseURL, "", profile.Model, s.workingDir(), input, func(streamDelta) {}, &state)
 	if err != nil || reply.Text != "Done." {
 		t.Fatalf("unexpected completion: %+v, %v", reply, err)
 	}

@@ -6,7 +6,7 @@ Press **F2** in a chat to switch connections, choose a model, or change tool app
 
 Velvet saves your first connection choice in `~/.config/velvet/config.toml`. If you set `XDG_CONFIG_HOME`, the path is `$XDG_CONFIG_HOME/velvet/config.toml`. On Windows, the default is `%USERPROFILE%\.config\velvet\config.toml`.
 
-Settings are shared across chats. **Project directory** and **Keep full history** belong to the individual [conversation file](acf.md).
+Settings are shared across chats. **Working directory** and **Keep full history** belong to the individual [conversation file](acf.md).
 
 ## Add a local server
 

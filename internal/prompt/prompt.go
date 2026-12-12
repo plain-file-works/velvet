@@ -11,7 +11,7 @@ import (
 var systemPromptTemplate string
 
 // Build substitutes runtime values into the embedded system prompt template.
-func Build(workDir, platform string, date time.Time, rules string) string {
-	substitutions := strings.NewReplacer("{{PLATFORM_NAME}}", platform, "{{CWD}}", workDir, "{{CURRENT_DATE}}", date.Format("1/2/2006"), "{{IDE_NAME}}", "Terminal Shell", "{{RULES}}", rules, "{{METADATA}}", "")
+func Build(workingDir, platform string, date time.Time, rules string) string {
+	substitutions := strings.NewReplacer("{{PLATFORM_NAME}}", platform, "{{CWD}}", workingDir, "{{CURRENT_DATE}}", date.Format("1/2/2006"), "{{IDE_NAME}}", "Terminal Shell", "{{RULES}}", rules, "{{METADATA}}", "")
 	return strings.TrimSpace(substitutions.Replace(systemPromptTemplate))
 }

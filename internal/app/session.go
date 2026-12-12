@@ -45,19 +45,28 @@ func (s *session) displayMessage(msg acf.Message) {
 	s.lines = append(s.lines, tui.HistoryLine(msg, s.resources))
 }
 
-// interrupt exposes the last saved checkpoint in the display history. EndStream
-// only changes the live writer state because the checkpoint is already on disk.
-func (s *session) interrupt(text string) {
-	if s.file.EndStream() {
-		s.lines = append(s.lines, tui.Line{Role: "interrupted", Text: text})
+// interrupt preserves visible text after cancellation or failure without adding a model turn.
+func (s *session) interrupt(text string) error {
+	if text == "" {
+		return nil
 	}
+	if err := s.file.SaveInterruption(text); err != nil {
+		return err
+	}
+	s.lines = append(s.lines, tui.Line{Role: "interrupted", Text: text})
+	return nil
 }
 
 // commitMessages publishes a completed message or tool batch with its attachments
 // before extending the in-memory transcript. Register the resources first so
 // record can resolve attachment references when it builds the display lines.
 func (s *session) commitMessages(records []acf.Record, attachments []acf.Attachment) error {
-	if err := s.file.Commit(records, attachments); err != nil {
+	return s.commitAt(records, attachments, s.file.LastWorkingDir())
+}
+
+// commitAt updates replay and display only after the ZIP replacement succeeds.
+func (s *session) commitAt(records []acf.Record, attachments []acf.Attachment, dir string) error {
+	if err := s.file.CommitAt(records, attachments, dir); err != nil {
 		return err
 	}
 	for _, attachment := range attachments {

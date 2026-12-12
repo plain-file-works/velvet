@@ -57,12 +57,12 @@ func seedLiveLog(t *testing.T, s *session, marker string) {
 	t.Helper()
 	const name = "build.log"
 	lines := marker + "\n" + strings.Repeat(oldLogTail+" — synthetic build output for the integration test.\n", 660)
-	liveCheck(t, os.WriteFile(filepath.Join(s.projectDir(), name), []byte(lines), 0600))
+	liveCheck(t, os.WriteFile(filepath.Join(s.workingDir(), name), []byte(lines), 0600))
 	liveCheck(t, s.userMessage("Read the build log for "+marker+".", nil))
 	calls := []acf.ToolCall{{ID: "call_" + acf.NewID(), Function: acf.Function{
 		Name: "read_files", Arguments: string(raw(obj{"files": []obj{{"path": name}}})),
 	}}}
-	results := runTools(t.Context(), s.projectDir(), calls)
+	results := runTools(t.Context(), s.workingDir(), calls)
 	if len(results[0].Text) < integrationBudget*3 {
 		t.Fatal("the tool fixture is too small to force it across the cut")
 	}

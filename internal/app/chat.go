@@ -102,7 +102,7 @@ func (m *ui) Init() tea.Cmd {
 		if input, err := m.s.inputFor(); err == nil {
 			// A rule read error leaves the initial estimate unknown. The send
 			// path reports the error and lets the user retry after fixing it.
-			if instructions, err := chatInstructions(m.s.projectDir(), m.s.file.SystemPromptOverride(), m.s.file.ConversationRules()); err == nil {
+			if instructions, err := chatInstructions(m.s.workingDir(), m.s.file.SystemPromptOverride(), m.s.file.ConversationRules()); err == nil {
 				adapter := modelAdapter(m.connectionType, "", "")
 				request := chatRequest(m.model, instructions, m.profile.ReasoningEffort[m.model])
 				if overhead, err := requestOverhead(adapter, request); err == nil {
@@ -161,7 +161,7 @@ func (m *ui) send(retry bool) tea.Cmd {
 		m.status = m.Lang.T("read_error", err.Error())
 		return nil
 	}
-	key, model, workDir := m.key, m.model, m.s.projectDir()
+	key, model, workingDir := m.key, m.model, m.s.workingDir()
 	mode, endpoint := m.connectionType, m.endpoint
 	state := m.contextState
 	if state.identity != m.contextIdentity() {
@@ -200,7 +200,7 @@ func (m *ui) send(retry bool) tea.Cmd {
 			key = fresh
 		}
 		// Forward text and reasoning events until cancellation releases the worker.
-		a, e := respond(ctx, endpoint, key, model, workDir, input, func(d streamDelta) {
+		a, e := respond(ctx, endpoint, key, model, workingDir, input, func(d streamDelta) {
 			select {
 			case c <- chunk{estimate: d.estimate, text: d.Text, summary: d.Summary, summaryDone: d.SummaryDone}:
 			case <-ctx.Done():
@@ -212,7 +212,7 @@ func (m *ui) send(retry bool) tea.Cmd {
 	return wait(c)
 }
 
-// Update handles keyboard input, stream checkpoints and completed tool batches on the UI loop.
+// Update handles keyboard input, stream updates and completed tool batches on the UI loop.
 func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case historyLoaded:
@@ -307,12 +307,8 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, wait(m.events)
 		}
 		if !v.done {
+			// Keep deltas in memory so each reply requires only one ZIP replacement.
 			m.partial += v.text
-			if e := m.s.file.Checkpoint(m.partial); e != nil {
-				m.cancel()
-				m.fatal = e
-				return m, tea.Quit
-			}
 			m.status = m.Lang.T("receiving")
 			return m, wait(m.events)
 		}
@@ -322,42 +318,42 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.err != nil || v.a.InputTokens > 0 {
 			m.estimate = contextEstimate{}
 		}
-		if v.err != nil {
-			if m.partial != "" {
-				m.s.interrupt(m.partial)
-			}
-			m.status = m.Lang.T("request_error", tui.Clean(v.err.Error()))
-			m.partial = ""
-		} else {
-			calls, err := callsFrom(v.a.Calls)
-			if err != nil {
-				m.status = err.Error()
-				return m, nil
-			}
-			if len(calls) > 0 {
-				if m.stopped {
-					m.s.interrupt(m.partial)
-					m.partial = ""
-					m.status = m.Lang.T("stopped")
-					return m, nil
-				}
-				batch := &toolBatch{answer: v.a, calls: calls}
-				if m.approvals.needsReview(calls, m.autoApprove) {
-					m.pending = batch
-					m.reviewOffset = 0
-					m.reviewDecline = false
-					m.status = m.Lang.T("review")
-					return m, nil
-				}
-				return m, m.startTools(batch)
-			}
-			if e := m.s.assistantMessage(v.a); e != nil {
-				m.fatal = e
+		// Validate completed calls before committing the reply. A malformed batch
+		// ends the stream just like a provider error, preserving any visible text.
+		var calls []acf.ToolCall
+		if v.err == nil {
+			calls, v.err = callsFrom(v.a.Calls)
+		}
+		if v.err != nil || m.stopped {
+			if err := m.s.interrupt(m.partial); err != nil {
+				m.fatal = err
 				return m, tea.Quit
 			}
 			m.partial = ""
-			m.status = ""
+			if m.stopped {
+				m.status = m.Lang.T("stopped")
+			} else {
+				m.status = m.Lang.T("request_error", tui.Clean(v.err.Error()))
+			}
+			return m, nil
 		}
+		if len(calls) > 0 {
+			batch := &toolBatch{answer: v.a, calls: calls}
+			if m.approvals.needsReview(calls, m.autoApprove) {
+				m.pending = batch
+				m.reviewOffset = 0
+				m.reviewDecline = false
+				m.status = m.Lang.T("review")
+				return m, nil
+			}
+			return m, m.startTools(batch)
+		}
+		if e := m.s.assistantMessage(v.a); e != nil {
+			m.fatal = e
+			return m, tea.Quit
+		}
+		m.partial = ""
+		m.status = ""
 	case tea.MouseMsg:
 		if v.Action != tea.MouseActionPress {
 			return m, nil
@@ -512,12 +508,12 @@ func (m *ui) View() string {
 		return m.question.View(w, m.height, history)
 	}
 	if m.pending != nil {
-		return tui.Approval(w, m.height, m.s.projectDir(), m.pending.calls, &m.reviewOffset, m.reviewDecline, history, m.Lang)
+		return tui.Approval(w, m.height, m.s.workingDir(), m.pending.calls, &m.reviewOffset, m.reviewDecline, history, m.Lang)
 	}
 	if m.summaryRows == nil {
 		m.summaryRows = make(map[int]int)
 	}
-	chat := tui.Chat{SummaryRows: m.summaryRows, Lang: m.Lang, Draft: m.draft, Pos: m.pos, Height: m.height, Offset: m.offset, Images: m.images, Path: m.s.path, ProjectDir: homePath(m.s.projectDir()), Model: m.model, Mode: m.mode, Status: m.status, Transcript: m.transcript}
+	chat := tui.Chat{SummaryRows: m.summaryRows, Lang: m.Lang, Draft: m.draft, Pos: m.pos, Height: m.height, Offset: m.offset, Images: m.images, Path: m.s.path, WorkingDir: homePath(m.s.workingDir()), Model: m.model, Mode: m.mode, Status: m.status, Transcript: m.transcript}
 	if m.contextState.identity == m.contextIdentity() {
 		chat.ContextUsed = m.contextState.previousUsage
 		chat.ContextLimit = m.contextState.limit

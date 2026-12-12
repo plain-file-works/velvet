@@ -81,7 +81,7 @@ func TestEditedCopyCompaction(t *testing.T) {
 		a := api.Reply{Reasoning: []json.RawMessage{reasoning(id)}, Calls: []api.ToolCall{{ID: id, Name: "read_files", Arguments: string(args)}}}
 		calls, err := callsFrom(a.Calls)
 		check(err)
-		results := runTools(context.Background(), s.projectDir(), calls)
+		results := runTools(context.Background(), s.workingDir(), calls)
 		if len(results) != 1 || !strings.Contains(results[0].Text, strings.TrimSpace(strings.Split(content, "\n")[0])) {
 			t.Fatal("read_files lost file content")
 		}
@@ -128,7 +128,7 @@ func TestEditedCopyCompaction(t *testing.T) {
 		check(err)
 		state := requestContext{limit: 12000, window: s.compactWindow(), saveCompaction: s.saveCompaction}
 		// Ignore deltas because this helper asserts against complete HTTP request bodies.
-		a, err := respond(context.Background(), srv.URL, "test", "test", s.projectDir(), input, func(streamDelta) {}, &state)
+		a, err := respond(context.Background(), srv.URL, "test", "test", s.workingDir(), input, func(streamDelta) {}, &state)
 		check(err)
 		want := 1
 		if generateSummary {
@@ -248,7 +248,7 @@ func TestEditedCopyCompaction(t *testing.T) {
 	// The archive includes the latest assistant answer in addition to the previously projected input.
 	var lastRequest struct{ Input []json.RawMessage }
 	check(json.Unmarshal(requests[len(requests)-1], &lastRequest))
-	want := api.EstimateJSON(wireBody(t, testChatRequest(t, m.model, s.projectDir()))) + api.EstimateJSON(raw(obj{"role": "assistant", "content": "Acknowledged."}))
+	want := api.EstimateJSON(wireBody(t, testChatRequest(t, m.model, s.workingDir()))) + api.EstimateJSON(raw(obj{"role": "assistant", "content": "Acknowledged."}))
 	for _, item := range lastRequest.Input {
 		want += api.EstimateJSON(item)
 	}

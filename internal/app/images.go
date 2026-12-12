@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 
 	"image"
 	_ "image/jpeg"
@@ -110,5 +111,13 @@ func (s *session) userMessage(text string, images []acf.Attachment) error {
 	for _, a := range images {
 		m.Message.Images = append(m.Message.Images, a.Info.ID)
 	}
-	return s.commitMessages([]acf.Record{m}, images)
+	dir := s.workingDir()
+	records := []acf.Record{m}
+	// Only a new prompt marks the transition. Opening a copy or editing settings
+	// must not change history or consume the notification.
+	if old := s.file.LastWorkingDir(); old != "" && old != dir {
+		note := fmt.Sprintf("[Environment] Working directory changed from %s to %s.", old, dir)
+		records = []acf.Record{acf.NewRecord(acf.Message{Role: "user", Content: note}, ""), m}
+	}
+	return s.commitAt(records, images, dir)
 }

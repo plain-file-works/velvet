@@ -8,23 +8,23 @@ import (
 	"velvet/internal/tui/i18n"
 )
 
-// projectDir resolves the stored path against the archive, including after a move.
-func (s *session) projectDir() string {
+// workingDir resolves the stored path against the archive, including after a move.
+func (s *session) workingDir() string {
 	base := filepath.Dir(s.path)
 	if s.file == nil {
 		return base
 	}
-	path := s.file.ProjectDir()
+	path := s.file.WorkingDir()
 	if filepath.IsAbs(path) {
 		return path
 	}
 	return filepath.Join(base, path)
 }
 
-// projectDirLabel distinguishes an explicit selection from the archive-relative default.
-func (s *session) projectDirLabel(lang i18n.Language) (label, detail string) {
-	path := homePath(s.projectDir())
-	if s.file == nil || s.file.ProjectDir() == "" {
+// workingDirLabel distinguishes an explicit selection from the archive-relative default.
+func (s *session) workingDirLabel(lang i18n.Language) (label, detail string) {
+	path := homePath(s.workingDir())
+	if s.file == nil || s.file.WorkingDir() == "" {
 		return lang.T("unset"), lang.T("chat_folder", path)
 	}
 	return path, ""
@@ -44,8 +44,8 @@ func homePath(path string) string {
 	return path
 }
 
-// setProjectDir validates a selection and stores it relative to the chat for portability.
-func (s *session) setProjectDir(path string) error {
+// setWorkingDir validates a selection and stores it relative to the chat for portability.
+func (s *session) setWorkingDir(path string) error {
 	base := filepath.Dir(s.path)
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
@@ -73,5 +73,5 @@ func (s *session) setProjectDir(path string) error {
 	if stored == "." {
 		stored = ""
 	}
-	return s.file.SetProjectDir(stored)
+	return s.file.SetWorkingDir(stored)
 }

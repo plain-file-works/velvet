@@ -9,7 +9,8 @@ An Agent Conversation File (ACF) is a ZIP archive with the extension `.acf.zip`.
 | `meta/format_version` | Yes | The literal `0.1.0` with no trailing newline. |
 | `conversation.jsonl` | Yes | Active journal. An empty conversation has an empty journal. |
 | `archive.jsonl` | No | Archived messages and their resource and interruption records, in journal order. |
-| `meta/project_dir` | No | UTF-8 working directory path. Relative paths resolve against the directory containing the ZIP. An absent entry selects that directory. |
+| `meta/working_dir` | No | UTF-8 working directory path. Relative paths resolve against the directory containing the ZIP. An absent entry selects that directory. |
+| `meta/working_dir_last` | No | Absolute UTF-8 working directory of the last submitted user prompt. This value never selects the working directory. |
 | `meta/keep_full_history` | No | The literal `true` with no trailing newline. When present, covered records are kept in the archived journal. |
 | `meta/system_prompt_override` | No | UTF-8 replacement for chat system instructions. Whitespace is preserved, and an empty entry specifies empty instructions. |
 | `AGENTS.md` | No | UTF-8 instructions scoped to the conversation. |
@@ -32,6 +33,8 @@ Every record has a nonempty string `event_id` and a `type` from the following ta
 The active journal supplies the conversation for continuation. The archived journal holds records removed from that active history. With history retention enabled, a compaction appends the covered message records to the archived journal with the corresponding annotations and attachment references. Otherwise those records and any previous archived journal are dropped. Attachment bytes follow their journal.
 
 ## Message content
+
+When the resolved directory changes between prompts, Velvet inserts a separate `user` message immediately before the new prompt: `[Environment] Working directory changed from <old> to <new>.` Both paths are absolute.
 
 A `message` object has `role` (`user` or `assistant`) and `content`. `content` is a string for plain text or an array of typed blocks. The current writer puts `message` first in its record and writes `role` and `content` first within the message object.
 

@@ -17,7 +17,8 @@ import (
 
 const formatVersion = "0.1.0"
 const versionEntry = "meta/format_version"
-const projectDirEntry = "meta/project_dir"
+const workingDirEntry = "meta/working_dir"
+const lastWorkingDirEntry = "meta/working_dir_last"
 const keepFullHistoryEntry = "meta/keep_full_history"
 const systemPromptOverrideEntry = "meta/system_prompt_override"
 const conversationRulesEntry = "AGENTS.md"
@@ -122,12 +123,18 @@ func (s *Archive) read(visit func(Event), deferHistory bool) error {
 	if string(version) != formatVersion {
 		return errors.New("unsupported ACF version")
 	}
-	// An absent project directory means tools use the folder containing the archive.
-	stored, err := fs.ReadFile(z, projectDirEntry)
+	// An absent working directory means tools use the folder containing the archive.
+	stored, err := fs.ReadFile(z, workingDirEntry)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	s.projectDir = string(stored)
+	s.workingDir = string(stored)
+	// No previous prompt means there is no directory change to announce.
+	last, err := fs.ReadFile(z, lastWorkingDirEntry)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	s.lastWorkingDir = string(last)
 	// An absent retention preference is the default that drops summarized history.
 	retention, err := fs.ReadFile(z, keepFullHistoryEntry)
 	switch {
@@ -340,7 +347,8 @@ func (s *Archive) save(additions []Attachment, changes memberChanges) error {
 		// changes, so compaction does not have to decode or re-encode an image.
 		for _, entry := range z.File {
 			name, changed := changes[entry.Name]
-			if entry.Name == manifest || entry.Name == versionEntry || entry.Name == projectDirEntry ||
+			if entry.Name == manifest || entry.Name == versionEntry || entry.Name == workingDirEntry ||
+				entry.Name == lastWorkingDirEntry ||
 				entry.Name == keepFullHistoryEntry || (changed && name == "") {
 				continue
 			}
@@ -370,8 +378,13 @@ func (s *Archive) save(additions []Attachment, changes memberChanges) error {
 		}
 	}
 	// Optional settings exist only when selected. The version is required.
-	if s.projectDir != "" {
-		if e = writeMetadata(w, projectDirEntry, s.projectDir); e != nil {
+	if s.workingDir != "" {
+		if e = writeMetadata(w, workingDirEntry, s.workingDir); e != nil {
+			return e
+		}
+	}
+	if s.lastWorkingDir != "" {
+		if e = writeMetadata(w, lastWorkingDirEntry, s.lastWorkingDir); e != nil {
 			return e
 		}
 	}
@@ -444,17 +457,20 @@ func writeMetadata(w *zip.Writer, name, value string) error {
 	return err
 }
 
-// ProjectDir returns the stored path. An absent entry uses the archive directory.
-func (s *Archive) ProjectDir() string { return s.projectDir }
+// LastWorkingDir returns the absolute directory of the last submitted prompt.
+func (s *Archive) LastWorkingDir() string { return s.lastWorkingDir }
 
-// SetProjectDir stages the new path and adopts it only when the archive
+// WorkingDir returns the stored path. An absent entry uses the archive directory.
+func (s *Archive) WorkingDir() string { return s.workingDir }
+
+// SetWorkingDir stages the new path and adopts it only when the archive
 // replacement becomes visible, using the same publication path as journal writes.
-func (s *Archive) SetProjectDir(path string) error {
-	if path == s.projectDir {
+func (s *Archive) SetWorkingDir(path string) error {
+	if path == s.workingDir {
 		return nil
 	}
 	next := *s
-	next.projectDir = path
+	next.workingDir = path
 	return s.publish(next, nil, nil)
 }
 

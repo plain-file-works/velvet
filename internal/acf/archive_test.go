@@ -70,7 +70,7 @@ func TestInterruptionAfterToolResults(t *testing.T) {
 		a.Close()
 		t.Fatal(err)
 	}
-	if err := a.Checkpoint("Still working"); err != nil {
+	if err := a.SaveInterruption("Still working"); err != nil {
 		a.Close()
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestInterruptionAfterToolResults(t *testing.T) {
 }
 
 // TestCommitAfterFailedReplacement checks that a failed publication discards
-// staged events and metadata while keeping the previous checkpoint usable.
+// staged events and metadata while keeping the previous interruption intact.
 func TestCommitAfterFailedReplacement(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "chat.acf.zip")
 	a, err := Open(path, nil)
@@ -99,7 +99,7 @@ func TestCommitAfterFailedReplacement(t *testing.T) {
 	if err := a.Commit([]Record{NewRecord(Message{Role: "user", Content: "question"}, "")}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Checkpoint("partial"); err != nil {
+	if err := a.SaveInterruption("partial"); err != nil {
 		t.Fatal(err)
 	}
 	moved := path + ".moved"
@@ -110,16 +110,16 @@ func TestCommitAfterFailedReplacement(t *testing.T) {
 		t.Fatal("expected save to fail after move")
 	}
 	// Metadata writes must also leave the open archive unchanged if its path moved.
-	if err := a.SetProjectDir("new-project"); err == nil || a.ProjectDir() != "" {
-		t.Fatalf("failed replacement adopted project directory %q: %v", a.ProjectDir(), err)
+	if err := a.SetWorkingDir("new-project"); err == nil || a.WorkingDir() != "" {
+		t.Fatalf("failed replacement adopted working directory %q: %v", a.WorkingDir(), err)
 	}
 	if err := os.Rename(moved, path); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Checkpoint("partial again"); err != nil {
+	if err := a.SaveInterruption("partial again"); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.messages) != 2 || !strings.Contains(string(a.messages[1]), "partial again") {
+	if len(a.messages) != 3 || !strings.Contains(string(a.messages[1]), "partial") || !strings.Contains(string(a.messages[2]), "partial again") {
 		t.Fatalf("unexpected journal: %s", a.messages)
 	}
 }
