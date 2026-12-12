@@ -4,7 +4,7 @@ Velvet is a terminal coding agent built around one idea: **a session is a file**
 
 Keep a conversation next to your code. Copy it to try another approach, or move it to a different project and pick up where you left off.
 
-![Velvet continuing a code review in a payments project and identifying a duplicate charge on retry](docs/velvet.png)
+https://github.com/user-attachments/assets/c9de96ea-c799-4ef4-916a-96ff05b2e7be
 
 ## Get started
 
