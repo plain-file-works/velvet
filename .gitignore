@@ -1,0 +1,7 @@
+/bin/
+/AGENTS.md
+*.ocf.zip
+*.acf.zip
+.velvet-save-*
+/velvet
+/tmp/
