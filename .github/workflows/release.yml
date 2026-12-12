@@ -46,25 +46,25 @@ jobs:
       - run: go test -count=1 ./...
       - name: Package Linux and macOS
         run: |
-          mkdir -p dist "$RUNNER_TEMP/velvet-package"
+          mkdir -p "$RUNNER_TEMP/dist" "$RUNNER_TEMP/velvet-package"
           package="$RUNNER_TEMP/velvet-package"
           cp LICENSE THIRD_PARTY_NOTICES.md "$package/"
           for os in linux darwin; do
             for arch in amd64 arm64; do
               GOOS="$os" GOARCH="$arch" go build -trimpath -o "$package/velvet" .
-              tar -czf "dist/velvet-$os-$arch.tar.gz" -C "$package" velvet LICENSE THIRD_PARTY_NOTICES.md
+              tar -czf "$RUNNER_TEMP/dist/velvet-$os-$arch.tar.gz" -C "$package" velvet LICENSE THIRD_PARTY_NOTICES.md
             done
           done
       - name: Package Windows
         run: |
           package="$RUNNER_TEMP/velvet-package"
           GOOS=windows GOARCH=amd64 go build -trimpath -o "$package/velvet.exe" .
-          zip -j dist/velvet-windows-amd64.zip "$package/velvet.exe" LICENSE THIRD_PARTY_NOTICES.md
+          zip -j "$RUNNER_TEMP/dist/velvet-windows-amd64.zip" "$package/velvet.exe" LICENSE THIRD_PARTY_NOTICES.md
       - name: Write checksums
-        working-directory: dist
+        working-directory: ${{ runner.temp }}/dist
         run: sha256sum velvet-* > SHA256SUMS
       - name: Publish the tagged release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Velvet $GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/dist/* --verify-tag --title "Velvet $GITHUB_REF_NAME" --generate-notes
