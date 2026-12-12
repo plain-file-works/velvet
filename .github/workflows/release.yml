@@ -1,13 +1,8 @@
-name: Build release
+name: Publish release
 
 on:
-  workflow_dispatch:
-    inputs:
-      draft_tag:
-        description: Existing draft release to update
-        type: string
   push:
-    tags: ['v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -20,18 +15,23 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go test -count=1 ./internal/acf
       - run: go test -count=1 -run '^(TestWindowsCommandBatch|TestWindowsCommandCancel)$' ./internal/tools
       - run: go test -count=1 -run '^(TestOAuthPlanLogin|TestOAuthRefreshIsSerialized|TestSettingsUpdatesPreserveOtherWindows|TestKilledWriter)$' ./internal/app
-      - name: Run the Windows binary
+      - name: Verify the Windows binary version
         run: |
           go build -trimpath -o "$env:RUNNER_TEMP\velvet.exe" .
-          & "$env:RUNNER_TEMP\velvet.exe" --version
+          $version = & "$env:RUNNER_TEMP\velvet.exe" --version
+          if ($version -ne "velvet $env:GITHUB_REF_NAME") {
+            throw "The Windows binary reported '$version' for tag '$env:GITHUB_REF_NAME'."
+          }
 
-  draft:
+  publish:
     needs: windows
     runs-on: ubuntu-latest
     permissions:
@@ -63,21 +63,8 @@ jobs:
       - name: Write checksums
         working-directory: dist
         run: sha256sum velvet-* > SHA256SUMS
-      - name: Save draft release
+      - name: Publish the tagged release
         env:
           GH_TOKEN: ${{ github.token }}
-          DRAFT_TAG: ${{ inputs.draft_tag }}
         run: |
-          preview_notes="Build verification for Linux, macOS, and Windows x86-64."
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes
-          elif [[ -n "$DRAFT_TAG" ]]; then
-            # Only a draft can be retargeted and have its assets replaced by this workflow.
-            test "$(gh release view --json isDraft --jq .isDraft -- "$DRAFT_TAG")" = true
-            gh release upload "$DRAFT_TAG" dist/* --clobber
-            gh release edit "$DRAFT_TAG" --target "$GITHUB_SHA" --notes "$preview_notes"
-          else
-            gh release create "build-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" dist/* --draft \
-              --target "$GITHUB_SHA" --title "Velvet build preview" \
-              --notes "$preview_notes"
-          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Velvet $GITHUB_REF_NAME" --generate-notes
