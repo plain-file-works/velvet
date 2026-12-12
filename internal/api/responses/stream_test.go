@@ -78,3 +78,21 @@ func TestCancelActiveStream(t *testing.T) {
 		t.Fatalf("stream cancellation: %v", err)
 	}
 }
+
+// TestMetadataOnlyCompletion recovers a finished message but never treats a delta alone as complete.
+func TestMetadataOnlyCompletion(t *testing.T) {
+	for _, done := range []bool{false, true} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, "data: "+`{"type":"response.output_text.delta","delta":"Hello"}`+"\n\n")
+			if done {
+				fmt.Fprint(w, "data: "+`{"type":"response.output_item.done","output_index":1,"item":{"type":"message","content":[{"text":"Hello"}]}}`+"\n\n")
+			}
+			fmt.Fprint(w, "data: "+`{"type":"response.completed","response":{"output":[{"type":"web_search_call"}]}}`+"\n\n")
+		}))
+		reply, err := (Adapter{Client: srv.Client(), URL: srv.URL}).Stream(t.Context(), nil, func(api.Delta) {})
+		srv.Close()
+		if done && (err != nil || reply.Text != "Hello") || !done && err == nil {
+			t.Fatalf("done=%v reply=%+v error=%v", done, reply, err)
+		}
+	}
+}

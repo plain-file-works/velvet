@@ -108,18 +108,29 @@ func (ad Adapter) Stream(ctx context.Context, body json.RawMessage, delta func(a
 		case "response.completed":
 			a.InputTokens = event.Response.Usage.Input
 			a.Model = event.Response.Model
-			output := event.Response.Output
-			// Some endpoints deliver completed items only in the preceding SSE events.
-			if len(output) == 0 {
+			if err := readOutput(&a, event.Response.Output); err != nil {
+				return a, err
+			}
+			// A compatible server may repeat only search or reasoning metadata in
+			// the final event. Recover completed items once, without duplicating calls.
+			if a.Text == "" && len(a.Calls) == 0 && len(doneItems) > 0 {
+				var output []json.RawMessage
 				for _, index := range slices.Sorted(maps.Keys(doneItems)) {
 					output = append(output, doneItems[index])
 				}
+				var completed api.Reply
+				if err := readOutput(&completed, output); err != nil {
+					return a, err
+				}
+				a.Text, a.Calls = completed.Text, completed.Calls
+				if len(a.Reasoning) == 0 {
+					a.Reasoning = completed.Reasoning
+				}
 			}
-			if len(output) == 0 {
+			if a.Text == "" && len(a.Calls) == 0 {
 				return a, errors.New("empty completed response")
 			}
-			err := readOutput(&a, output)
-			return a, err
+			return a, nil
 		}
 	}
 	return a, errors.New("stream ended before completion")
