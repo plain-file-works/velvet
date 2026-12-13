@@ -77,3 +77,30 @@ func TestSettingsUpdatesPreserveOtherWindows(t *testing.T) {
 		t.Fatal("opening settings did not refresh preferences while preserving the live connection and model")
 	}
 }
+
+// TestPortableConfig verifies that only an adjacent file overrides XDG settings,
+// even when that file is invalid and cannot be used to start a chat.
+func TestPortableConfig(t *testing.T) {
+	dir := t.TempDir()
+	base := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", base)
+	exe := filepath.Join(dir, "velvet.exe")
+	if err := os.WriteFile(exe, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := configDir(exe); err != nil || got != filepath.Join(base, "velvet") {
+		t.Fatalf("XDG directory = %q, error = %v", got, err)
+	}
+
+	// A malformed portable file must surface its error instead of switching accounts.
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := configDir(exe)
+	if err != nil || got == filepath.Join(base, "velvet") {
+		t.Fatalf("portable directory = %q, error = %v", got, err)
+	}
+	if _, err := readConfig(filepath.Join(got, "config.toml")); err == nil {
+		t.Fatal("expected invalid portable config to fail")
+	}
+}

@@ -34,6 +34,28 @@ func runScreen(model tea.Model, options ...tea.ProgramOption) (tea.Model, error)
 	return tea.NewProgram(model, options...).Run()
 }
 
+// configDir selects one directory for settings, relative key files and OAuth state.
+// Resolve launcher symlinks so every shortcut uses the same portable configuration.
+func configDir(executable string) (string, error) {
+	realPath, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		return "", err
+	}
+	// Only an absent config permits falling back to the user's settings.
+	dir := filepath.Dir(realPath)
+	if _, err := os.Lstat(filepath.Join(dir, "config.toml")); !errors.Is(err, os.ErrNotExist) {
+		return dir, err
+	}
+	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
+		return filepath.Join(base, "velvet"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "velvet"), nil
+}
+
 // Run handles the offline command or opens the interactive session and keeps
 // its draft alive across provider changes.
 func Run() error {
@@ -68,15 +90,14 @@ func Run() error {
 	if len(args) > 1 {
 		return errors.New("usage: " + cliSynopsis)
 	}
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		home, e := os.UserHomeDir()
-		if e != nil {
-			return e
-		}
-		dir = filepath.Join(home, ".config")
+	exe, e := os.Executable()
+	if e != nil {
+		return e
 	}
-	dir = filepath.Join(dir, "velvet")
+	dir, e := configDir(exe)
+	if e != nil {
+		return e
+	}
 	// Offline export reads existing settings and never initializes them.
 	if contextPath == "" {
 		if e := os.MkdirAll(dir, 0700); e != nil {

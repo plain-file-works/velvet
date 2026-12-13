@@ -4,7 +4,9 @@ Press **F2** in a chat to switch connections, choose a model, or change tool app
 
 ## Find the file
 
-Velvet saves your first connection choice in `~/.config/velvet/config.toml`. If you set `XDG_CONFIG_HOME`, the path is `$XDG_CONFIG_HOME/velvet/config.toml`. On Windows, the default is `%USERPROFILE%\.config\velvet\config.toml`.
+For a portable setup, place a valid `config.toml` next to the Velvet executable. Velvet follows symlinks to the executable and uses that directory for F2 changes, relative key files and `oauth.json`. An invalid portable config stops startup. Keep this directory private if it contains credentials.
+
+Without an adjacent `config.toml`, Velvet saves your first connection choice in `~/.config/velvet/config.toml`. If you set `XDG_CONFIG_HOME`, the path is `$XDG_CONFIG_HOME/velvet/config.toml`. On Windows, the default is `%USERPROFILE%\.config\velvet\config.toml`.
 
 Settings are shared across chats. **Working directory** and **Keep full history** belong to the individual [conversation file](acf.md).
 
