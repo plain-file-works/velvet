@@ -132,6 +132,22 @@ func Run() error {
 		chatScreen = false
 		fmt.Print(ansi.ResetAltScreenSaveCursorMode)
 	}()
+	// Review only the active context before starting chat or background history loading.
+	if missing := acf.UnpairedTools(s.turns); len(missing) > 0 {
+		action, err := choose(tui.RepairPicker(cfg.Language, missing))
+		if errors.Is(err, errSelectionCancelled) {
+			return nil
+		}
+		if err != nil || action == 0 {
+			return err
+		}
+		if err := s.file.RemoveUnpaired(missing); err != nil {
+			return err
+		}
+		if err := s.refreshHistory(); err != nil {
+			return err
+		}
+	}
 	m := &ui{Lang: cfg.Language, profile: profile, approvals: cfg.Approvals, autoApprove: cfg.AutoApprove, s: s, key: conn.key, model: conn.model, mode: cfg.Active, connectionType: profile.Type, endpoint: conn.endpoint, configDir: dir, width: 80, height: 24}
 	const (
 		settingModel = iota

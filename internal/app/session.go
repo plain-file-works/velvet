@@ -153,13 +153,20 @@ func (s *session) saveCompaction(checkpoint compaction.Checkpoint) (int, error) 
 	if !published {
 		return 0, err
 	}
-	// Replay both journals so the live and reopened views agree.
+	return removed, errors.Join(err, s.refreshHistory())
+}
+
+// refreshHistory rebuilds the UI and request together after a journal replacement.
+func (s *session) refreshHistory() error {
 	view := session{resources: make(map[string]acf.Resource)}
 	if e := s.file.Replay(view.visit); e != nil {
-		return removed, errors.Join(err, e)
+		return e
 	}
 	s.turns, s.summary, s.lines, s.resources = view.turns, view.summary, view.lines, view.resources
-	return removed, err
+	if s.summary != nil && s.file.HistoryPending() {
+		s.lines[0].Pruned = false
+	}
+	return nil
 }
 
 // recordCompaction saves the active summary and renders it after any

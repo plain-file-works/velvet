@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"velvet/internal/acf"
 	"velvet/internal/tui/i18n"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -15,6 +16,8 @@ type Picker struct {
 	Width, Height int
 	Title         string
 	Choices       []string
+	preview       []string // Read-only details above the choices.
+	offset, page  int
 	Values        []string // Optional second column for settings.
 	Details       map[int]string
 	Footer        string // Optional controls for a specialized picker.
@@ -22,6 +25,21 @@ type Picker struct {
 	ReserveNote   bool // Keep the hint row in place while the selection moves.
 	Index         int
 	Confirmed     bool
+}
+
+// RepairPicker defaults to leaving the locked file untouched. All missing
+// counterparts share a single decision, even for several damaged batches.
+func RepairPicker(lang i18n.Language, blocks []acf.UnpairedTool) *Picker {
+	p := &Picker{Lang: lang, Title: lang.T("incomplete_tools") + " · conversation.jsonl",
+		Choices: []string{lang.T("exit_unchanged"), lang.T("remove_unpaired")}}
+	for _, b := range blocks {
+		key := "missing_result"
+		if b.MissingCall {
+			key = "missing_call"
+		}
+		p.preview = append(p.preview, lang.T(key, singleLine(b.Name), singleLine(b.ID)))
+	}
+	return p
 }
 
 // Init waits for keyboard input or the initial terminal size.
@@ -39,6 +57,10 @@ func (p *Picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.Index = max(0, p.Index-1)
 		case "down", "j":
 			p.Index = min(len(p.Choices)-1, p.Index+1)
+		case "pgup":
+			p.offset = max(0, p.offset-max(1, p.page))
+		case "pgdown":
+			p.offset += max(1, p.page)
 		case "enter":
 			p.Confirmed = true
 			return p, tea.Quit
@@ -56,6 +78,10 @@ func (p *Picker) View() string {
 	padded := h >= 6+min(3, len(p.Choices))
 	showNote := h >= 3 && (p.ReserveNote || p.Note != "")
 	fixed := 2 // Title and footer
+	gap := padded && len(p.preview) > 0 && h >= 10
+	if gap {
+		fixed++
+	}
 	if padded {
 		fixed += 3
 	}
@@ -65,13 +91,28 @@ func (p *Picker) View() string {
 	// Fit the largest visible slice above the footer and scroll to the selection.
 	count := min(len(p.Choices), max(1, h-fixed))
 	start := max(0, p.Index-count+1)
-	rows := make([]string, max(0, h-count-fixed))
+	// Reserve space for both actions while paging through long lists.
+	space := max(0, h-count-fixed)
+	var preview []string
+	if len(p.preview) > 0 {
+		preview = strings.Split(ansi.Hardwrap(strings.Join(p.preview, "\n"), max(1, w-2), true), "\n")
+	}
+	visible := min(space, len(preview))
+	p.page = visible
+	p.offset = min(p.offset, len(preview)-visible)
+	rows := make([]string, space-visible)
 	blank := ComposerRow("", w)
 	if padded {
 		rows = append(rows, blank)
 	}
 	rows = append(rows, ComposerRow(ControlRow("  "+p.Title, w), w))
 	if padded {
+		rows = append(rows, blank)
+	}
+	for _, line := range preview[p.offset : p.offset+visible] {
+		rows = append(rows, ComposerRow("  "+line, w))
+	}
+	if gap {
 		rows = append(rows, blank)
 	}
 	column := 0
@@ -103,6 +144,9 @@ func (p *Picker) View() string {
 		footer = strings.Join([]string{
 			Hint("↑/↓", p.Lang.T("select")), Hint("Enter", p.Lang.T("confirm")), Hint("Esc", p.Lang.T("cancel")),
 		}, "   ")
+	}
+	if visible < len(preview) {
+		footer += "   " + Hint("PgUp/PgDn", p.Lang.T("scroll"))
 	}
 	rows = append(rows, ControlRow("  "+footer, w))
 	return strings.Join(rows[max(0, len(rows)-h):], "\n")

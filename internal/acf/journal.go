@@ -259,13 +259,16 @@ func (m *Message) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// appendMessage writes the readable message first, followed by its existing journal metadata.
+// messageEvent keeps the original event and message IDs when editing a tool batch.
+type messageEvent struct {
+	Record
+	EventID string `json:"event_id"`
+	Type    string `json:"type"`
+}
+
+// appendMessage writes the readable message first, followed by its journal metadata.
 func (s *Archive) appendMessage(m Record) {
-	event := struct {
-		Record
-		EventID string `json:"event_id"`
-		Type    string `json:"type"`
-	}{m, NewID(), "message"}
+	event := messageEvent{m, NewID(), "message"}
 	s.messages = append(s.messages, raw(event))
 }
 
