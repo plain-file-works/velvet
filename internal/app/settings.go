@@ -39,6 +39,7 @@ type connectionConfig struct {
 	Type                 string            `toml:"type"`
 	BaseURL              string            `toml:"base_url,omitempty"`
 	Model                string            `toml:"model,omitempty"`
+	APIKey               string            `toml:"api_key,omitempty"`
 	KeyEnv               string            `toml:"key_env,omitempty"`
 	KeyFile              string            `toml:"key_file,omitempty"`
 	CatalogClientVersion string            `toml:"catalog_client_version,omitempty"`
@@ -130,8 +131,15 @@ func (c config) validate() error {
 				return fmt.Errorf("invalid reasoning_effort %q for %q on %q", effort, model, v.Name)
 			}
 		}
-		if v.KeyEnv != "" && v.KeyFile != "" {
-			return fmt.Errorf("choose either key_env or key_file for %q", v.Name)
+		// Allow anonymous endpoints, but never choose between competing credentials.
+		sources := 0
+		for _, value := range []string{v.APIKey, v.KeyEnv, v.KeyFile} {
+			if value != "" {
+				sources++
+			}
+		}
+		if sources > 1 {
+			return fmt.Errorf("choose at most one of api_key, key_env or key_file for %q", v.Name)
 		}
 		names = append(names, v.Name)
 	}
@@ -149,7 +157,9 @@ func (c connectionConfig) connection(dir string) (endpoint, key string, err erro
 	if e != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || c.Model == "" {
 		return "", "", fmt.Errorf("configure base_url and model for %q", c.Name)
 	}
-	if c.KeyEnv != "" {
+	if c.APIKey != "" {
+		key = c.APIKey
+	} else if c.KeyEnv != "" {
 		key = os.Getenv(c.KeyEnv)
 		if key == "" {
 			return "", "", fmt.Errorf("set %s for the compatible endpoint", c.KeyEnv)

@@ -104,3 +104,46 @@ func TestPortableConfig(t *testing.T) {
 		t.Fatal("expected invalid portable config to fail")
 	}
 }
+
+// TestInlineAPIKey checks that a settings edit preserves the configured credential.
+func TestInlineAPIKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	const data = `[[connections]]
+name = "Test"
+type = "responses"
+base_url = "https://example.com/v1"
+model = "test"
+api_key = "fixture"
+`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveActiveConnection(path, "Test"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key, err := cfg.Connections[0].connection(dir)
+	if err != nil || key != "fixture" {
+		t.Fatalf("inline key did not survive a settings edit: %v", err)
+	}
+}
+
+// TestExclusiveKeySources covers every pair and the three-way conflict before any credential lookup.
+func TestExclusiveKeySources(t *testing.T) {
+	for _, c := range []connectionConfig{
+		{APIKey: "fixture", KeyEnv: "TEST_KEY"},
+		{APIKey: "fixture", KeyFile: "local.key"},
+		{KeyEnv: "TEST_KEY", KeyFile: "local.key"},
+		{APIKey: "fixture", KeyEnv: "TEST_KEY", KeyFile: "local.key"},
+	} {
+		c.Name, c.Type = "Test", "chat-completions"
+		cfg := config{Connections: []connectionConfig{c}}
+		if cfg.validate() == nil {
+			t.Fatal("accepted multiple API key sources")
+		}
+	}
+}

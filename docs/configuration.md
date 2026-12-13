@@ -59,7 +59,10 @@ reasoning_effort = { "local-model" = "low" }
 ## Connection settings
 
 - **ChatGPT** uses browser sign-in. Velvet stores the selected model and credentials in `oauth.json` beside the config.
-- **API keys** can come from an environment variable (`key_env`) or a plain text file (`key_file = "local.key"`). Relative paths start in the config directory. Omit both keys for a server without authentication.
+- **API keys** for `responses` and `chat-completions` connections support three mutually exclusive options. Omit all three for a server without authentication.
+  - `api_key = "your-api-key"` stores the key in plain text in `config.toml`. Remove it before sharing the file.
+  - `key_env = "OPENAI_API_KEY"` reads the key from an environment variable.
+  - `key_file = "local.key"` reads the key from a text file. Relative paths start in the config directory.
 - **Model catalog** requests can include a `client_version` query parameter. Set `catalog_client_version` to the version string required by your server.
 - **Context limit** uses `max_input_tokens` to override the automatic input budget for a model. Use a positive integer. Select **Auto** in F2 to remove the override.
 - **Reasoning effort** accepts `none`, `low`, `medium`, `high`, or `xhigh` for each model. Support varies by provider. **Default** omits the parameter. **None** explicitly requests no reasoning.
