@@ -16,6 +16,8 @@ type Image struct {
 // Result carries model-visible text and optional images that the caller must persist before
 // continuing the conversation.
 type Result struct {
+	// Failed marks handler errors only. Reports may contain individual operation failures.
+	Failed bool `json:"-"`
 	Text   string
 	Images []Image
 }
@@ -41,10 +43,10 @@ func Execute(ctx context.Context, dir, name, args string) Result {
 		if tool.Name == name {
 			result, err := tool.Run(ctx, dir, json.RawMessage(args))
 			if err != nil {
-				return Result{Text: fmt.Sprintf("Error: %v", err)}
+				return Result{Failed: true, Text: fmt.Sprintf("Error: %v", err)}
 			}
 			return result
 		}
 	}
-	return Result{Text: "Error: unknown tool " + name}
+	return Result{Failed: true, Text: "Error: unknown tool " + name}
 }
