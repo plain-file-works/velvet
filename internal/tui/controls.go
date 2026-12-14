@@ -2,10 +2,13 @@ package tui
 
 import (
 	"strings"
+	"sync"
 	"velvet/internal/tui/i18n"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/lucasb-eyer/go-colorful"
+	"github.com/muesli/termenv"
 )
 
 // Header and status text inherit the terminal's foreground and background.
@@ -50,9 +53,23 @@ func composerShortcuts(width int, lang i18n.Language) string {
 	}, "   "), width)
 }
 
-// Full-width bands distinguish chat input and user messages on light and dark terminals.
-var composerStyle = lipgloss.NewStyle().Background(lipgloss.AdaptiveColor{Light: "#ece7eb", Dark: "#48273e"})
-var userStyle = lipgloss.NewStyle().Background(lipgloss.AdaptiveColor{Light: "#e5dfe3", Dark: "#513147"})
+// panelStyles queries the terminal once, when the first panel is rendered.
+// Return the composer style first and the more prominent user message style second.
+var panelStyles = sync.OnceValues(func() (lipgloss.Style, lipgloss.Style) {
+	bg := termenv.ConvertToRGB(lipgloss.DefaultRenderer().Output().BackgroundColor())
+
+	// Use the same HSL midpoint as Lip Gloss. Tint dark backgrounds toward
+	// white and light backgrounds toward black, retaining the terminal's hue.
+	_, _, lightness := bg.Hsl()
+	target := colorful.Color{}
+	if lightness < 0.5 {
+		target = colorful.Color{R: 1, G: 1, B: 1}
+	}
+
+	// Blend 12% into controls and 16% into messages to distinguish the two bands.
+	return lipgloss.NewStyle().Background(lipgloss.Color(bg.BlendRgb(target, 0.12).Hex())),
+		lipgloss.NewStyle().Background(lipgloss.Color(bg.BlendRgb(target, 0.16).Hex()))
+})
 
 const cursorOn, cursorOff = "\x1b[7m", "\x1b[27m"
 
@@ -106,10 +123,12 @@ func InputRows(prefix string, text []rune, pos int, placeholder string, width in
 
 // ComposerRow fills the composer background to the requested number of terminal cells.
 func ComposerRow(text string, width int) string {
+	composerStyle, _ := panelStyles()
 	return composerStyle.Render(text + strings.Repeat(" ", max(0, width-ansi.StringWidth(text))))
 }
 
 // userRow fills the user-message band to the requested number of terminal cells.
 func userRow(text string, width int) string {
+	_, userStyle := panelStyles()
 	return userStyle.Render(text + strings.Repeat(" ", max(0, width-ansi.StringWidth(text))))
 }
