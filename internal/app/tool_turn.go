@@ -88,7 +88,7 @@ func (m *ui) startTools(batch *toolBatch) tea.Cmd {
 
 // saveToolRound commits the assistant calls, tool results and image resources together, preserving
 // each provider call ID.
-func (s *session) saveToolRound(a api.Reply, calls []acf.ToolCall, results []tools.Result) error {
+func (s *session) saveToolRound(a api.Reply, calls []acf.ToolCall, results []tools.Result, notices ...string) error {
 	assistant := acf.NewRecord(assistantRecord(a, calls), a.Model)
 	reply := acf.Message{Role: "user"}
 	var additions []acf.Attachment
@@ -109,5 +109,10 @@ func (s *session) saveToolRound(a api.Reply, calls []acf.ToolCall, results []too
 		reply.Results = append(reply.Results, block)
 	}
 	records := []acf.Record{assistant, acf.NewRecord(reply, "")}
+	// Keep the assistant call and its results adjacent and publish any loop
+	// warnings in the same archive replacement before the next model request.
+	for _, notice := range notices {
+		records = append(records, acf.NewRecord(acf.Message{Role: "user", Content: notice}, ""))
+	}
 	return s.commitMessages(records, additions)
 }

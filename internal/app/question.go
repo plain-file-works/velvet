@@ -12,6 +12,8 @@ import (
 // questionScreen keeps a pending answer separate from the normal chat draft.
 type questionScreen struct {
 	tui.Question
+	// A progress decision belongs to the UI, with no waiting tool worker.
+	reason  string
 	reply   chan tools.Result
 	next    tea.Cmd
 	pasting bool
@@ -62,6 +64,10 @@ func (m *ui) questionKey(key tea.KeyMsg) tea.Cmd {
 	custom := len(q.Options)
 	switch key.String() {
 	case "ctrl+c", "esc":
+		if q.reason != "" {
+			m.question = nil
+			return m.resolveProgress(q.reason, "")
+		}
 		if key.String() == "ctrl+c" {
 			m.stopped = true
 			m.cancel()
@@ -80,7 +86,7 @@ func (m *ui) questionKey(key tea.KeyMsg) tea.Cmd {
 	case "pgdown":
 		q.Scroll += max(1, m.height-5)
 	case "ctrl+v", "f6":
-		if !q.pasting {
+		if q.reason == "" && !q.pasting {
 			q.Choice = custom
 			q.pasting = true
 			lang := m.Lang
@@ -103,6 +109,10 @@ func (m *ui) questionKey(key tea.KeyMsg) tea.Cmd {
 			for _, a := range q.Images {
 				r.Images = append(r.Images, tools.Image{Path: a.Info.Name, MIME: a.Info.MIME, Data: a.Data})
 			}
+		}
+		if q.reason != "" {
+			m.question = nil
+			return m.resolveProgress(q.reason, r.Text)
 		}
 		q.reply <- r
 		m.question = nil

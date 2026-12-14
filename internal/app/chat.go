@@ -70,7 +70,7 @@ type ui struct {
 	pending                                               *toolBatch
 	reviewOffset                                          int
 	reviewDecline                                         bool
-	rounds                                                int
+	progress                                              toolProgress
 	stopped                                               bool
 	images                                                []acf.Attachment
 	pasting                                               bool
@@ -132,7 +132,7 @@ func wait(c chan chunk) tea.Cmd { return func() tea.Msg { return <-c } }
 func (m *ui) send(retry bool) tea.Cmd {
 	m.stopped = false
 	if !retry {
-		m.rounds = 0
+		m.progress = toolProgress{}
 		v := strings.TrimSpace(string(m.draft))
 		if v == "" && len(m.images) == 0 {
 			return nil
@@ -245,7 +245,13 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case completedTools:
 		m.cancel()
 		m.busy = false
-		if err := m.s.saveToolRound(v.batch.answer, v.batch.calls, v.results); err != nil {
+		// Declined or cancelled work is saved but never counts as a failed attempt.
+		var notices []string
+		var reason string
+		if !m.stopped && !v.denied {
+			notices, reason = m.progress.observe(v)
+		}
+		if err := m.s.saveToolRound(v.batch.answer, v.batch.calls, v.results, notices...); err != nil {
 			m.fatal = err
 			return m, tea.Quit
 		}
@@ -254,11 +260,8 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = m.Lang.T("tool_stopped")
 			return m, nil
 		}
-		m.rounds++
-		// Pause at the tool-round limit so the user can resume explicitly.
-		if m.rounds >= 8 {
-			m.status = m.Lang.T("tool_limit")
-			return m, nil
+		if reason != "" {
+			return m, m.reviewProgress(reason)
 		}
 		return m, m.send(true)
 	case pasteResult:
@@ -457,7 +460,7 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				i--
 			}
 			if !m.busy && i >= 0 && (m.s.lines[i].Role == "user" || m.s.lines[i].Role == "interrupted" || m.s.lines[i].Role == "tool") {
-				m.rounds = 0
+				m.progress = toolProgress{}
 				// A manual retry can pick up rules edited after a failure or pause.
 				m.contextState.instructions = nil
 				return m, m.send(true)

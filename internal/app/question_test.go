@@ -66,9 +66,10 @@ func TestQuestionRound(t *testing.T) {
 		}
 		_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	}
-	// Last tool round pauses before any network request; all results still reach the archive.
-	m.rounds = 7
-	m.Update(cmd())
+	// The third identical question adds a warning after all three results.
+	m.endpoint = toolServer(t, nil, "Detected 3 consecutive")
+	m.model = "test"
+	driveChat(t, m, cmd)
 	if m.question != nil || string(m.draft) != "draft" || m.stopped {
 		t.Fatal("incorrect state after dismissal")
 	}
@@ -79,7 +80,7 @@ func TestQuestionRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	// All three answers occupy one result message in the same order as their calls.
-	if len(s.turns) != 2 || s.turns[1].Role != "user" || len(s.turns[1].Results) != 3 {
+	if len(s.turns) != 4 || !strings.Contains(s.turns[2].Content, "Detected 3 consecutive") || s.turns[1].Role != "user" || len(s.turns[1].Results) != 3 {
 		t.Fatal("expected one user-role message with all results")
 	}
 	results := s.turns[1].Results
