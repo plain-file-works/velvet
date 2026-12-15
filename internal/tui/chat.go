@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -141,7 +142,8 @@ func historyText(l Line, w int, lang i18n.Language, transcript bool) string {
 type Chat struct {
 	Lang                                  i18n.Language
 	Draft                                 []rune
-	Pos, Height, Offset                   int
+	Pos, Height                           int
+	Scroll                                Scroll
 	ContextUsed, ContextLimit             int
 	ContextEstimated                      bool
 	SummaryRows                           map[int]int // Maps visible disclosure rows to history entry indices.
@@ -150,7 +152,32 @@ type Chat struct {
 	Transcript, Busy                      bool
 }
 
-// View renders the composer and clamps the scroll position to the visible history.
+// bottomControl uses the existing row above the draft. Its hit area covers
+// only the visible label and disappears when the last row fits on screen.
+func (m *Chat) bottomControl(width, y int, hidden bool) string {
+	m.Scroll.Button = image.Rectangle{}
+	if !hidden {
+		return ComposerRow("", width)
+	}
+	label := "↓ " + m.Lang.T("back_to_bottom")
+	full := label + " · Ctrl+End"
+	if m.Scroll.NewActivity {
+		full = m.Lang.T("new_activity") + " · " + full
+	}
+	if ansi.StringWidth(full) <= width {
+		label = full
+	}
+	if ansi.StringWidth(label) > width {
+		label = "↓"
+	}
+	// Center in terminal cells so translated labels and the mouse agree.
+	size := ansi.StringWidth(label)
+	x := (width - size) / 2
+	m.Scroll.Button = image.Rect(x, y, x+size, y+1)
+	return ComposerRow(strings.Repeat(" ", x)+label, width)
+}
+
+// View renders the composer and the current history page without changing its height.
 func (m *Chat) View(history HistoryFrame, w int) string {
 	prefix := "› "
 	for _, a := range m.Images {
@@ -163,8 +190,9 @@ func (m *Chat) View(history HistoryFrame, w int) string {
 	dl = dl[first:min(len(dl), first+4)]
 	// Reserve six rows for the fixed UI and spacing, plus the composer input.
 	h := max(1, m.Height-6-len(dl))
-	rows, offset := history.window(m.Offset, h, false)
-	m.Offset = offset
+	rows, hidden := history.visible(&m.Scroll, h)
+	// The header and status occupy one row each above the composer.
+	control := m.bottomControl(w, h+2, hidden)
 	var body strings.Builder
 	clear(m.SummaryRows)
 	for i, row := range rows {
@@ -215,5 +243,5 @@ func (m *Chat) View(history HistoryFrame, w int) string {
 	leftWidth := max(0, w-ansi.StringWidth(usage)-2)
 	headerText = ControlRow(headerText, leftWidth)
 	headerText += strings.Repeat(" ", w-ansi.StringWidth(headerText)-ansi.StringWidth(usage)) + usage
-	return ComposerRow(ControlRow(headerText, w), w) + "\n" + body.String() + strings.Repeat("\n", h-len(rows)) + ControlRow(Clean(m.Status), w) + "\n" + ComposerRow("", w) + "\n" + strings.Join(dl, "\n") + "\n" + ComposerRow("", w) + "\n" + composerShortcuts(w, m.Lang, m.Busy)
+	return ComposerRow(ControlRow(headerText, w), w) + "\n" + body.String() + strings.Repeat("\n", h-len(rows)) + ControlRow(Clean(m.Status), w) + "\n" + control + "\n" + strings.Join(dl, "\n") + "\n" + ComposerRow("", w) + "\n" + composerShortcuts(w, m.Lang, m.Busy)
 }

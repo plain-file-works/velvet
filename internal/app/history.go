@@ -56,9 +56,8 @@ func (m *ui) loadHistory() tea.Cmd {
 	return wait
 }
 
-// applyHistory prepends the archived display lines on the UI loop. The scroll
-// offset remains relative to the newest row. A newer compaction wins over the
-// snapshot even if the worker returned an error.
+// applyHistory prepends archived lines and shifts both reading positions by
+// the same number of entries. A newer compaction wins over a stale snapshot.
 func (m *ui) applyHistory(result historyLoaded) {
 	m.historyLoad = nil
 	if result.err != nil {
@@ -69,6 +68,8 @@ func (m *ui) applyHistory(result historyLoaded) {
 	}
 	if m.s.file.AdoptHistory(result.journal) {
 		m.s.lines = slices.Concat(result.lines, m.s.lines)
+		m.scroll.Prepend(len(result.lines))
+		m.otherScroll.Prepend(len(result.lines))
 		m.resetHistoryView()
 	}
 }

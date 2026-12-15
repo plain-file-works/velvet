@@ -519,7 +519,8 @@ func TestOverflowAfterPruning(t *testing.T) {
 		t.Fatal("the second cut did not remove its prefix from the live session")
 	}
 	// Scroll to the leading summary above the long retained message.
-	chat := ui{s: s, width: 80, height: 24, offset: 100}
+	chat := ui{s: s, width: 80, height: 24}
+	chat.scroll.Delta = 100
 	if !strings.Contains(chat.View(), "Earlier messages removed") {
 		t.Fatal("chat did not show that compaction pruned the journal")
 	}

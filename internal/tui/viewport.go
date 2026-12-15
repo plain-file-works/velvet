@@ -1,8 +1,9 @@
 package tui
 
 import (
-	"slices"
+	"image"
 	"strings"
+	"unicode"
 
 	"velvet/internal/tui/i18n"
 
@@ -28,8 +29,8 @@ type HistoryFrame struct {
 	lines []Line
 }
 
-// Frame selects a layout and updates the transient tail. Completed entries
-// are formatted later, only when a viewport needs their wrapped row count.
+// Frame invalidates changed content without formatting it. Even the live
+// tail can stay offscreen for the entire time a reader is scrolled up.
 func (c *HistoryCache) Frame(lines []Line, partial string, transcript bool, width int, lang i18n.Language) HistoryFrame {
 	if c.width != width || c.lang != lang || c.transcript != transcript || len(c.entries) > len(lines) {
 		*c = HistoryCache{width: width, lang: lang, transcript: transcript}
@@ -38,9 +39,6 @@ func (c *HistoryCache) Frame(lines []Line, partial string, transcript bool, widt
 	if c.partial != partial {
 		c.partial = partial
 		c.partialRows = nil
-		if partial != "" {
-			c.partialRows = strings.Split(ansi.Hardwrap(assistantText(Clean(partial), width, transcript), width, true), "\n")
-		}
 	}
 	return HistoryFrame{cache: c, lines: lines}
 }
@@ -55,6 +53,18 @@ func (c *HistoryCache) Invalidate(index int) {
 // entryRows wraps an entry once. Streaming reasoning can replace rows until
 // the same entry becomes a completed, independently foldable block.
 func (f HistoryFrame) entryRows(i int) []string {
+	// The live reply replaces the implicit blank line at the end.
+	if i == len(f.lines) {
+		if f.cache.partial == "" {
+			return []string{""}
+		}
+		if f.cache.partialRows == nil {
+			c := f.cache
+			text := assistantText(Clean(c.partial), c.width, c.transcript)
+			c.partialRows = strings.Split(ansi.Hardwrap(text, c.width, true), "\n")
+		}
+		return f.cache.partialRows
+	}
 	l, c := f.lines[i], f.cache
 	if l.Streaming {
 		if c.liveRows == nil || c.thinking != l.Text {
@@ -79,69 +89,179 @@ func renderedRows(l Line, width int, lang i18n.Language, transcript bool) []stri
 	return strings.Split(strings.TrimSuffix(ansi.Hardwrap(text, width, true), "\n"), "\n")
 }
 
-// historyRow carries visible text and an optional one-based disclosure index.
+// position identifies a wrapped row within one display entry. The live
+// answer occupies len(lines), the same index it gets when committed.
+type position struct {
+	entry, row int
+}
+
+// Scroll keeps one view's reading position across frames. Its zero value
+// follows the latest output. Positive Delta moves up, negative moves down.
+type Scroll struct {
+	Delta       int
+	Button      image.Rectangle
+	NewActivity bool
+	top         position
+	last        int
+	reading     bool
+	width       int
+	before      []string
+}
+
+// Prepend keeps the same entry at the top when older history arrives.
+func (s *Scroll) Prepend(count int) {
+	if s.reading {
+		s.top.entry += count
+		s.last += count
+	}
+}
+
+// Reading reports whether the paused page contains this entry, so finishing
+// a live thought need not collapse the passage currently on screen.
+func (s Scroll) Reading(entry int) bool {
+	return s.reading && s.top.entry <= entry && entry <= s.last
+}
+
+// textLength counts visible non-space characters. Terminal styles,
+// indentation and padding can all change when the width changes.
+func textLength(row string) int {
+	n := 0
+	for _, r := range ansi.Strip(row) {
+		if !unicode.IsSpace(r) {
+			n++
+		}
+	}
+	return n
+}
+
+// anchor remembers the wrapped prefix by reference. Only a resize needs
+// to measure its text, even when reading deep inside a large tool output.
+func (s *Scroll) anchor(f HistoryFrame, p position) {
+	s.reading = true
+	s.top = p
+	s.width = f.cache.width
+	s.before = f.entryRows(p.entry)[:p.row]
+}
+
+// reflow maps the same passage into a new layout. Keep the original prefix
+// across repeated resizes so rounding to a row never compounds.
+func (s *Scroll) reflow(f HistoryFrame) {
+	s.width = f.cache.width
+	offset := 0
+	for _, row := range s.before {
+		offset += textLength(row)
+	}
+	block := f.entryRows(s.top.entry)
+	s.top.row = 0
+	for i, row := range block {
+		s.top.row = i
+		offset -= textLength(row)
+		if offset < 0 {
+			break
+		}
+	}
+}
+
+// historyRow carries visible text, its source position and an optional
+// one-based disclosure index.
 type historyRow struct {
-	text       string
+	text string
+	position
 	disclosure int
 }
 
-// window returns the visible rows in reading order and clamps overscroll.
-// Dialogs trim trailing blank rows so they can show more recent chat content.
+// window locates a page relative to the end, wrapping only as far back as
+// needed. Dialogs omit trailing blank rows from their available history.
 func (f HistoryFrame) window(offset, height int, trim bool) ([]historyRow, int) {
-	rows := make([]historyRow, 0, height)
-	if height == 0 {
-		return rows, 0
+	if height == 0 || f.cache == nil {
+		return nil, 0
 	}
-	rows, total := f.scan(rows, offset, height, trim)
-	if offset > 0 && len(rows) < height {
-		// Reaching the start gives the total rendered height. Reuse the
-		// prepared rows to fill the viewport at the clamped offset.
-		offset = max(0, total-height)
-		rows, _ = f.scan(rows[:0], offset, height, trim)
+	total := 0
+	for i := len(f.lines); i >= 0; i-- {
+		block := f.entryRows(i)
+		if trim && total == 0 {
+			for len(block) > 0 && block[len(block)-1] == "" {
+				block = block[:len(block)-1]
+			}
+		}
+		total += len(block)
+		// Rows beyond the requested distance belong above the first
+		// visible row in this entry.
+		if total >= height+offset {
+			return f.page(position{i, total - height - offset}, height), offset
+		}
 	}
-	slices.Reverse(rows)
-	return rows, offset
+	// Overscrolling starts at the first row and keeps the page full.
+	return f.page(position{}, min(height, total)), max(0, total-height)
 }
 
-// scan walks back from the latest message and stops once the window is full.
-// Rows skipped on a scroll use cached lengths, so only newly reached blocks
-// require Markdown rendering and wrapping.
-func (f HistoryFrame) scan(visible []historyRow, skip, height int, trim bool) ([]historyRow, int) {
-	total := 0
-	// take consumes one block's rows from bottom to top, collecting only the
-	// part that intersects the window.
-	take := func(rows []string, disclosure int) {
-		if trim && total == 0 {
-			for len(rows) > 0 && rows[len(rows)-1] == "" {
-				rows = rows[:len(rows)-1]
+// page walks from a reading position, crossing entry boundaries only for
+// the requested scroll and the visible rows. Hidden entries contribute zero.
+func (f HistoryFrame) page(p position, height int) []historyRow {
+	for p.row < 0 && p.entry > 0 {
+		p.entry--
+		p.row += len(f.entryRows(p.entry))
+	}
+	p.row = max(0, p.row)
+	rows := make([]historyRow, 0, height)
+	for ; p.entry <= len(f.lines) && len(rows) < height; p.entry++ {
+		block := f.entryRows(p.entry)
+		for ; p.row < len(block) && len(rows) < height; p.row++ {
+			row := historyRow{text: block[p.row], position: p}
+			if p.row == 0 && p.entry < len(f.lines) && !f.cache.transcript {
+				l := f.lines[p.entry]
+				if !l.Streaming && (l.Role == "reasoning" || l.Role == "compaction") {
+					row.disclosure = p.entry + 1
+				}
 			}
+			rows = append(rows, row)
 		}
-		total += len(rows)
-		end := len(rows) - skip
-		skip = max(0, -end)
-		start := max(0, end-(height-len(visible)))
-		for j := end - 1; j >= start; j-- {
-			row := historyRow{text: rows[j]}
-			if j == 0 {
-				row.disclosure = disclosure
-			}
-			visible = append(visible, row)
-		}
+		// Carry any remaining downward scroll into the next entry.
+		p.row -= len(block)
 	}
-	if f.cache != nil {
-		if f.cache.partial == "" {
-			take([]string{""}, 0)
-		} else {
-			take(f.cache.partialRows, 0)
+	return rows
+}
+
+// visible follows the tail until a scroll actually moves the page. While
+// reading, only an explicit downward scroll to the end resumes following.
+func (f HistoryFrame) visible(s *Scroll, height int) ([]historyRow, bool) {
+	delta := s.Delta
+	s.Delta = 0
+	// A replaced journal can remove the entry the user was reading.
+	if !s.reading || s.top.entry > len(f.lines) {
+		*s = Scroll{}
+		rows, moved := f.window(max(0, delta), height, false)
+		if moved > 0 {
+			s.anchor(f, rows[0].position)
+			s.last = rows[len(rows)-1].entry
 		}
+		return rows, s.reading
 	}
-	for i := len(f.lines) - 1; i >= 0 && len(visible) < height; i-- {
-		l := f.lines[i]
-		disclosure := 0
-		if !f.cache.transcript && !l.Streaming && (l.Role == "reasoning" || l.Role == "compaction") {
-			disclosure = i + 1
-		}
-		take(f.entryRows(i), disclosure)
+	if s.width != f.cache.width && len(s.before) > 0 {
+		s.reflow(f)
 	}
-	return visible, total
+	p := s.top
+	// If the entry shrank, stay inside it before applying the user's scroll.
+	p.row = min(p.row, max(0, len(f.entryRows(p.entry))-1)) - delta
+	// One extra row distinguishes an exact fit from unseen output without
+	// measuring the rest of a long transcript.
+	rows := f.page(p, height+1)
+	hidden := len(rows) > height
+	if !hidden && delta < 0 {
+		*s = Scroll{}
+		rows, _ = f.window(0, height, false)
+		return rows, false
+	}
+	// A taller window can reveal the tail. Leave any spare space below
+	// the last row so displaying more output never moves the first row.
+	if hidden {
+		rows = rows[:height]
+	} else {
+		s.NewActivity = false
+	}
+	if delta != 0 {
+		s.anchor(f, rows[0].position)
+	}
+	s.last = rows[len(rows)-1].entry
+	return rows, hidden
 }

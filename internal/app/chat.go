@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"image"
 	"strings"
 
 	"velvet/internal/acf"
@@ -62,7 +63,7 @@ type ui struct {
 	estimate                                              contextEstimate
 	approvals                                             approvalMode
 	transcript                                            bool
-	otherOffset                                           int
+	scroll, otherScroll                                   tui.Scroll
 	summaryLive                                           bool
 	summaryRows                                           map[int]int
 	historyLoad                                           *historyLoad
@@ -78,7 +79,7 @@ type ui struct {
 	s                                                     *session
 	model, key, mode, connectionType, configDir, endpoint string
 	draft                                                 []rune
-	pos, width, height, offset                            int
+	pos, width, height                                    int
 	partial, status                                       string
 	busy, settings                                        bool
 	cancel, cancelNext                                    context.CancelFunc
@@ -158,6 +159,8 @@ func (m *ui) send(retry bool) tea.Cmd {
 		if (v == "" && len(m.images) == 0) || (m.busy && (m.stopped || len(m.images) > 0)) {
 			return nil
 		}
+		// Only an explicit submission moves the reader to the latest output.
+		m.scroll = tui.Scroll{}
 		m.progress = toolProgress{}
 		// The clipboard is disabled during work. Keep each text submission
 		// separate from the draft the user can immediately start editing.
@@ -179,7 +182,6 @@ func (m *ui) send(retry bool) tea.Cmd {
 	m.partial = ""
 	m.estimate = contextEstimate{}
 	m.status = m.Lang.T("working")
-	m.offset = 0
 	input, err := m.s.inputFor()
 	if err != nil {
 		m.status = m.Lang.T("read_error", err.Error())
@@ -331,6 +333,7 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case completedTools:
+		m.scroll.NewActivity, m.otherScroll.NewActivity = true, true
 		// Direct user guidance starts a fresh run. Save it after all results
 		// in the same ZIP replacement, without counting skipped calls as failures.
 		input := m.endWork()
@@ -377,6 +380,8 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v.compaction.saved <- result
 			return m, wait(m.events)
 		}
+		// Both layouts can be paused, even when only one is on screen.
+		m.scroll.NewActivity, m.otherScroll.NewActivity = true, true
 		if v.done && v.contextState.identity != "" {
 			m.contextState = v.contextState
 		}
@@ -390,7 +395,15 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Close the current reasoning block before assistant text or completion.
 		if m.summaryLive && (v.done || v.summaryDone || v.text != "") {
-			m.s.lines[len(m.s.lines)-1].Streaming = false
+			// The transcript always shows full reasoning. Preserve an expanded
+			// block only if the compact reader was looking at it when it ended.
+			compact := &m.scroll
+			if m.transcript {
+				compact = &m.otherScroll
+			}
+			i := len(m.s.lines) - 1
+			m.s.lines[i].Expanded = compact.Reading(i)
+			m.s.lines[i].Streaming = false
 			m.summaryLive = false
 		}
 		if v.summaryDone {
@@ -411,6 +424,11 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var delta int
 		switch v.Button {
 		case tea.MouseButtonLeft:
+			// Dialogs own the mouse until their own interaction finishes.
+			if m.pending == nil && m.question == nil && image.Pt(v.X, v.Y).In(m.scroll.Button) {
+				m.scroll = tui.Scroll{}
+				return m, nil
+			}
 			// Only the visible chat exposes clickable disclosure rows.
 			if m.pending == nil && m.question == nil && !m.transcript {
 				if i, ok := m.summaryRows[v.Y]; ok {
@@ -431,7 +449,7 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.pending != nil {
 			m.reviewOffset = max(0, m.reviewOffset-delta)
 		} else {
-			m.offset = max(0, m.offset+delta)
+			m.scroll.Delta += delta
 		}
 	case tea.KeyMsg:
 		if m.question != nil {
@@ -493,12 +511,14 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.settings = true
 			return m, tea.Quit
 		case "pgup":
-			m.offset += max(1, m.height/2)
+			m.scroll.Delta += max(1, m.height/2)
 		case "pgdown":
-			m.offset = max(0, m.offset-m.height/2)
+			m.scroll.Delta -= max(1, m.height/2)
+		case "ctrl+end":
+			m.scroll = tui.Scroll{}
 		case "ctrl+t":
 			m.transcript = !m.transcript
-			m.offset, m.otherOffset = m.otherOffset, m.offset
+			m.scroll, m.otherScroll = m.otherScroll, m.scroll
 		case "ctrl+r":
 			// Display-only blocks do not determine whether the last turn can retry.
 			i := len(m.s.lines) - 1
@@ -544,7 +564,7 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// View selects the active panel and preserves the clamped history offset.
+// View preserves separate reading positions for the chat and transcript.
 func (m *ui) View() string {
 	// Keep a small terminal margin and give the text wrappers a usable width.
 	w := max(10, m.width-2)
@@ -562,7 +582,7 @@ func (m *ui) View() string {
 	if m.summaryRows == nil {
 		m.summaryRows = make(map[int]int)
 	}
-	chat := tui.Chat{SummaryRows: m.summaryRows, Lang: m.Lang, Draft: m.draft, Pos: m.pos, Height: m.height, Offset: m.offset, Images: m.images, Path: m.s.path, WorkingDir: homePath(m.s.workingDir()), Model: m.model, Mode: m.mode, Status: m.status, Transcript: m.transcript}
+	chat := tui.Chat{SummaryRows: m.summaryRows, Lang: m.Lang, Draft: m.draft, Pos: m.pos, Height: m.height, Scroll: m.scroll, Images: m.images, Path: m.s.path, WorkingDir: homePath(m.s.workingDir()), Model: m.model, Mode: m.mode, Status: m.status, Transcript: m.transcript}
 	chat.Busy = m.busy
 	if len(m.pendingInput) > 0 && !m.stopped {
 		chat.Status = m.Lang.T("steering", len(m.pendingInput))
@@ -579,6 +599,6 @@ func (m *ui) View() string {
 		chat.ContextEstimated = true
 	}
 	view := chat.View(history, w)
-	m.offset = chat.Offset
+	m.scroll = chat.Scroll
 	return view
 }
