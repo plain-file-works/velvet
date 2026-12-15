@@ -55,12 +55,12 @@ func deniedTools(batch *toolBatch) completedTools {
 	return completedTools{batch, results, true}
 }
 
-// runTools dispatches calls in response order from the effective project
-// directory. It returns a result for each skipped call if the batch is cancelled.
-func runTools(ctx context.Context, dir string, calls []acf.ToolCall) []tools.Result {
-	results := make([]tools.Result, len(calls))
-	for i, call := range calls {
-		if err := ctx.Err(); err != nil {
+// run finishes the active tool under ctx. A steer cancels next so later calls
+// get cancellation results without breaking call/result pairing in the journal.
+func (b *toolBatch) run(ctx, next context.Context, dir string) []tools.Result {
+	results := make([]tools.Result, len(b.calls))
+	for i, call := range b.calls {
+		if err := next.Err(); err != nil {
 			results[i].Text = "Error: " + err.Error()
 			continue
 		}
@@ -72,23 +72,21 @@ func runTools(ctx context.Context, dir string, calls []acf.ToolCall) []tools.Res
 // startTools starts cancellable work and returns its results to the UI loop through a Bubble Tea
 // command.
 func (m *ui) startTools(batch *toolBatch) tea.Cmd {
-	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel = cancel
-	m.busy = true
+	ctx, next := m.beginWork()
 	m.status = m.Lang.T("running_tools")
 	path := m.s.workingDir()
 	for _, call := range batch.calls {
 		if call.Function.Name == "ask_question" {
-			return interactiveBatch(ctx, path, batch)
+			return interactiveBatch(ctx, next, path, batch)
 		}
 	}
 	// Run a batch without questions in the background and send its ordered results to the UI.
-	return func() tea.Msg { return completedTools{batch, runTools(ctx, path, batch.calls), false} }
+	return func() tea.Msg { return completedTools{batch, batch.run(ctx, next, path), false} }
 }
 
 // saveToolRound commits the assistant calls, tool results and image resources together, preserving
 // each provider call ID.
-func (s *session) saveToolRound(a api.Reply, calls []acf.ToolCall, results []tools.Result, notices ...string) error {
+func (s *session) saveToolRound(a api.Reply, calls []acf.ToolCall, results []tools.Result, following ...string) error {
 	assistant := acf.NewRecord(assistantRecord(a, calls), a.Model)
 	reply := acf.Message{Role: "user"}
 	var additions []acf.Attachment
@@ -109,10 +107,5 @@ func (s *session) saveToolRound(a api.Reply, calls []acf.ToolCall, results []too
 		reply.Results = append(reply.Results, block)
 	}
 	records := []acf.Record{assistant, acf.NewRecord(reply, "")}
-	// Keep the assistant call and its results adjacent and publish any loop
-	// warnings in the same archive replacement before the next model request.
-	for _, notice := range notices {
-		records = append(records, acf.NewRecord(acf.Message{Role: "user", Content: notice}, ""))
-	}
-	return s.commitMessages(records, additions)
+	return s.commitMessages(records, additions, following...)
 }

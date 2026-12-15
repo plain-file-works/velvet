@@ -45,7 +45,14 @@ func choiceRow(label string, selected bool, w int) string {
 }
 
 // composerShortcuts shows the chat's keyboard controls within the available width.
-func composerShortcuts(width int, lang i18n.Language) string {
+func composerShortcuts(width int, lang i18n.Language, busy bool) string {
+	// Keep the two ways to redirect or stop work visible on narrow screens.
+	if busy {
+		return ControlRow(strings.Join([]string{
+			Hint("Enter", lang.T("steer")), Hint("Esc", lang.T("close")),
+			Hint("Ctrl+T", lang.T("transcript")), Hint("PgUp/PgDn", lang.T("history")),
+		}, "   "), width)
+	}
 	return ControlRow(strings.Join([]string{
 		Hint("Ctrl+T", lang.T("transcript")), Hint("Ctrl+V", lang.T("image")), Hint("F2", lang.T("settings_hint")),
 		Hint("Enter", lang.T("send")), Hint("PgUp/PgDn", lang.T("history")), Hint("Ctrl+R", lang.T("retry")),

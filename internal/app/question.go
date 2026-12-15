@@ -27,7 +27,7 @@ type questionPaste struct {
 
 // interactiveBatch pauses the ordered worker at each question and hands control to Bubble Tea.
 // The channel also delivers completion after cancellation, even if a question was in flight.
-func interactiveBatch(ctx context.Context, path string, batch *toolBatch) tea.Cmd {
+func interactiveBatch(ctx, dispatch context.Context, path string, batch *toolBatch) tea.Cmd {
 	// Start the worker and expose its events through a Bubble Tea command.
 	return func() tea.Msg {
 		events := make(chan tea.Msg)
@@ -50,7 +50,7 @@ func interactiveBatch(ctx context.Context, path string, batch *toolBatch) tea.Cm
 		}
 		// Run the ordered batch and deliver its final results after any question handoffs.
 		go func() {
-			results := runTools(tools.WithQuestionHandler(ctx, ask), path, batch.calls)
+			results := batch.run(tools.WithQuestionHandler(ctx, ask), dispatch, path)
 			events <- completedTools{batch, results, false}
 		}()
 		return next()

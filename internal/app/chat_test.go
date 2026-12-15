@@ -22,6 +22,12 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
+// respond runs a request fixture without interactive steering. The caller's
+// cancellation applies to both summary generation and the final reply.
+func respond(ctx context.Context, url, key, model, workingDir string, input []api.Message, delta func(streamDelta), state *requestContext) (api.Reply, error) {
+	return streamTurn(ctx, ctx, url, key, model, workingDir, input, delta, state)
+}
+
 // TestChatDelete removes the character at the cursor without moving it.
 // A delete at the end preserves the remaining draft.
 func TestChatDelete(t *testing.T) {

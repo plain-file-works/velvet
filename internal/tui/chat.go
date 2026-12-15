@@ -147,7 +147,7 @@ type Chat struct {
 	SummaryRows                           map[int]int // Maps visible disclosure rows to history entry indices.
 	Images                                []acf.Attachment
 	Path, WorkingDir, Model, Mode, Status string
-	Transcript                            bool
+	Transcript, Busy                      bool
 }
 
 // View renders the composer and clamps the scroll position to the visible history.
@@ -215,5 +215,5 @@ func (m *Chat) View(history HistoryFrame, w int) string {
 	leftWidth := max(0, w-ansi.StringWidth(usage)-2)
 	headerText = ControlRow(headerText, leftWidth)
 	headerText += strings.Repeat(" ", w-ansi.StringWidth(headerText)-ansi.StringWidth(usage)) + usage
-	return ComposerRow(ControlRow(headerText, w), w) + "\n" + body.String() + strings.Repeat("\n", h-len(rows)) + ControlRow(Clean(m.Status), w) + "\n" + ComposerRow("", w) + "\n" + strings.Join(dl, "\n") + "\n" + ComposerRow("", w) + "\n" + composerShortcuts(w, m.Lang)
+	return ComposerRow(ControlRow(headerText, w), w) + "\n" + body.String() + strings.Repeat("\n", h-len(rows)) + ControlRow(Clean(m.Status), w) + "\n" + ComposerRow("", w) + "\n" + strings.Join(dl, "\n") + "\n" + ComposerRow("", w) + "\n" + composerShortcuts(w, m.Lang, m.Busy)
 }

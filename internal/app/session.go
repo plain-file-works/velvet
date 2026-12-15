@@ -57,10 +57,12 @@ func (s *session) interrupt(text string) error {
 	return nil
 }
 
-// commitMessages publishes a completed message or tool batch with its attachments
-// before extending the in-memory transcript. Register the resources first so
-// record can resolve attachment references when it builds the display lines.
-func (s *session) commitMessages(records []acf.Record, attachments []acf.Attachment) error {
+// commitMessages publishes a reply or tool batch together with any following
+// user input or loop notices, preserving each as a separate message.
+func (s *session) commitMessages(records []acf.Record, attachments []acf.Attachment, following ...string) error {
+	for _, text := range following {
+		records = append(records, acf.NewRecord(acf.Message{Role: "user", Content: text}, ""))
+	}
 	return s.commitAt(records, attachments, s.file.LastWorkingDir())
 }
 
@@ -79,9 +81,9 @@ func (s *session) commitAt(records []acf.Record, attachments []acf.Attachment, d
 }
 
 // assistantMessage saves the completed response using the same record shape as a tool request.
-func (s *session) assistantMessage(a api.Reply) error {
+func (s *session) assistantMessage(a api.Reply, following ...string) error {
 	record := acf.NewRecord(assistantRecord(a, nil), a.Model)
-	return s.commitMessages([]acf.Record{record}, nil)
+	return s.commitMessages([]acf.Record{record}, nil, following...)
 }
 
 // assistantRecord preserves opaque replay data alongside the text and approved tool calls.

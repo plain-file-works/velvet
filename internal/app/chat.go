@@ -2,14 +2,15 @@ package app
 
 import (
 	"context"
-	"velvet/internal/api"
-	"velvet/internal/tui/i18n"
-
+	"errors"
 	"strings"
 
 	"velvet/internal/acf"
+	"velvet/internal/api"
 	"velvet/internal/compaction"
+	"velvet/internal/tools"
 	"velvet/internal/tui"
+	"velvet/internal/tui/i18n"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -80,7 +81,8 @@ type ui struct {
 	pos, width, height, offset                            int
 	partial, status                                       string
 	busy, settings                                        bool
-	cancel                                                context.CancelFunc
+	cancel, cancelNext                                    context.CancelFunc
+	pendingInput                                          []string
 	events                                                chan chunk
 	fatal                                                 error
 }
@@ -127,14 +129,42 @@ func (m *ui) Init() tea.Cmd {
 // wait converts the next stream event into a Bubble Tea command result.
 func wait(c chan chunk) tea.Cmd { return func() tea.Msg { return <-c } }
 
-// send saves a new user turn before starting the request. A retry or tool continuation reuses
-// committed input without appending another prompt.
+// beginWork gives Esc control of the entire step. Enter cancels only the
+// child, so a summary or an already dispatched tool can finish safely.
+func (m *ui) beginWork() (ctx, next context.Context) {
+	ctx, m.cancel = context.WithCancel(context.Background())
+	next, m.cancelNext = context.WithCancel(ctx)
+	m.busy = true
+	return ctx, next
+}
+
+// endWork releases the finished step and hands its ordered input to the
+// UI exactly once, before a continuation can start another worker.
+func (m *ui) endWork() []string {
+	m.cancel()
+	m.busy = false
+	input := m.pendingInput
+	m.pendingInput = nil
+	return input
+}
+
+// send submits the draft or continues from committed input. While work is in
+// flight, only its completion event may start the replacement request.
 func (m *ui) send(retry bool) tea.Cmd {
-	m.stopped = false
 	if !retry {
-		m.progress = toolProgress{}
 		v := strings.TrimSpace(string(m.draft))
-		if v == "" && len(m.images) == 0 {
+		// Keep a draft intact while Esc drains the worker. A retry can
+		// also leave an image in the editor, which text steering cannot send.
+		if (v == "" && len(m.images) == 0) || (m.busy && (m.stopped || len(m.images) > 0)) {
+			return nil
+		}
+		m.progress = toolProgress{}
+		// The clipboard is disabled during work. Keep each text submission
+		// separate from the draft the user can immediately start editing.
+		if m.busy {
+			m.pendingInput = append(m.pendingInput, v)
+			m.draft, m.pos = nil, 0
+			m.cancelNext()
 			return nil
 		}
 		if e := m.s.userMessage(v, m.images); e != nil {
@@ -145,22 +175,19 @@ func (m *ui) send(retry bool) tea.Cmd {
 		m.draft = nil
 		m.pos = 0
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel = cancel
-	m.busy = true
+	m.stopped = false
 	m.partial = ""
 	m.estimate = contextEstimate{}
 	m.status = m.Lang.T("working")
 	m.offset = 0
-	c := make(chan chunk, 16)
-	m.events = c
 	input, err := m.s.inputFor()
 	if err != nil {
-		cancel()
-		m.busy = false
 		m.status = m.Lang.T("read_error", err.Error())
 		return nil
 	}
+	ctx, stream := m.beginWork()
+	c := make(chan chunk, 16)
+	m.events = c
 	key, model, workingDir := m.key, m.model, m.s.workingDir()
 	mode, endpoint := m.connectionType, m.endpoint
 	state := m.contextState
@@ -200,16 +227,71 @@ func (m *ui) send(retry bool) tea.Cmd {
 			key = fresh
 		}
 		// Forward text and reasoning events until cancellation releases the worker.
-		a, e := respond(ctx, endpoint, key, model, workingDir, input, func(d streamDelta) {
+		a, e := streamTurn(ctx, stream, endpoint, key, model, workingDir, input, func(d streamDelta) {
 			select {
 			case c <- chunk{estimate: d.estimate, text: d.Text, summary: d.Summary, summaryDone: d.SummaryDone}:
-			case <-ctx.Done():
+			case <-stream.Done():
 			}
 		}, &state)
 		state.saveCompaction = nil
 		c <- chunk{done: true, a: a, err: e, contextState: state}
 	}()
 	return wait(c)
+}
+
+// finishReply dispatches only current calls. Enter may have arrived after
+// the worker finished but before this completion reached the UI loop.
+func (m *ui) finishReply(v chunk) tea.Cmd {
+	input := m.endWork()
+	// Keep a marked estimate when a successful response omitted usage.
+	if v.err != nil || v.a.InputTokens > 0 {
+		m.estimate = contextEstimate{}
+	}
+	// Skip stale calls even with full access. A malformed batch is treated
+	// like a stream error so the user can still read any partial output.
+	var calls []acf.ToolCall
+	if v.err == nil && !m.stopped && len(input) == 0 {
+		calls, v.err = callsFrom(v.a.Calls)
+	}
+	if len(calls) > 0 {
+		batch := &toolBatch{answer: v.a, calls: calls}
+		if m.approvals.needsReview(calls, m.autoApprove) {
+			m.pending = batch
+			m.reviewOffset = 0
+			m.reviewDecline = false
+			m.status = m.Lang.T("review")
+			return nil
+		}
+		return m.startTools(batch)
+	}
+
+	// A completed text reply belongs before the new input. Partial text
+	// stays visible as an interruption and never enters the model context.
+	var err error
+	if v.err != nil || m.stopped || len(v.a.Calls) > 0 {
+		err = m.s.interrupt(m.partial)
+		if err == nil && len(input) > 0 {
+			err = m.s.commitMessages(nil, nil, input...)
+		}
+	} else {
+		err = m.s.assistantMessage(v.a, input...)
+	}
+	if err != nil {
+		m.fatal = err
+		return tea.Quit
+	}
+	m.partial, m.status = "", ""
+	// Esc and real failures leave the accepted input on disk for Ctrl+R.
+	// Only a successful reply or the steer's own cancellation can continue.
+	switch {
+	case m.stopped:
+		m.status = m.Lang.T("stopped")
+	case len(input) > 0 && (v.err == nil || errors.Is(v.err, context.Canceled)):
+		return m.send(true)
+	case v.err != nil:
+		m.status = m.Lang.T("request_error", tui.Clean(v.err.Error()))
+	}
+	return nil
 }
 
 // Update handles keyboard input, stream updates and completed tool batches on the UI loop.
@@ -228,6 +310,12 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.stopped {
 			return m, v.next
 		}
+		// A question can reach the UI just after a steer. Release its
+		// worker without presenting a stale prompt or consuming the draft.
+		if len(m.pendingInput) > 0 {
+			v.reply <- tools.Result{}
+			return m, v.next
+		}
 		v.Lang = m.Lang
 		m.question = v
 		return m, nil
@@ -243,15 +331,14 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case completedTools:
-		m.cancel()
-		m.busy = false
-		// Declined or cancelled work is saved but never counts as a failed attempt.
-		var notices []string
+		// Direct user guidance starts a fresh run. Save it after all results
+		// in the same ZIP replacement, without counting skipped calls as failures.
+		input := m.endWork()
 		var reason string
-		if !m.stopped && !v.denied {
-			notices, reason = m.progress.observe(v)
+		if !m.stopped && !v.denied && len(input) == 0 {
+			input, reason = m.progress.observe(v)
 		}
-		if err := m.s.saveToolRound(v.batch.answer, v.batch.calls, v.results, notices...); err != nil {
+		if err := m.s.saveToolRound(v.batch.answer, v.batch.calls, v.results, input...); err != nil {
 			m.fatal = err
 			return m, tea.Quit
 		}
@@ -315,48 +402,7 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = m.Lang.T("receiving")
 			return m, wait(m.events)
 		}
-		m.cancel()
-		m.busy = false
-		// Keep a marked estimate when a successful response omitted usage.
-		if v.err != nil || v.a.InputTokens > 0 {
-			m.estimate = contextEstimate{}
-		}
-		// Validate completed calls before committing the reply. A malformed batch
-		// ends the stream just like a provider error, preserving any visible text.
-		var calls []acf.ToolCall
-		if v.err == nil {
-			calls, v.err = callsFrom(v.a.Calls)
-		}
-		if v.err != nil || m.stopped {
-			if err := m.s.interrupt(m.partial); err != nil {
-				m.fatal = err
-				return m, tea.Quit
-			}
-			m.partial = ""
-			if m.stopped {
-				m.status = m.Lang.T("stopped")
-			} else {
-				m.status = m.Lang.T("request_error", tui.Clean(v.err.Error()))
-			}
-			return m, nil
-		}
-		if len(calls) > 0 {
-			batch := &toolBatch{answer: v.a, calls: calls}
-			if m.approvals.needsReview(calls, m.autoApprove) {
-				m.pending = batch
-				m.reviewOffset = 0
-				m.reviewDecline = false
-				m.status = m.Lang.T("review")
-				return m, nil
-			}
-			return m, m.startTools(batch)
-		}
-		if e := m.s.assistantMessage(v.a); e != nil {
-			m.fatal = e
-			return m, tea.Quit
-		}
-		m.partial = ""
-		m.status = ""
+		return m, m.finishReply(v)
 	case tea.MouseMsg:
 		if v.Action != tea.MouseActionPress {
 			return m, nil
@@ -466,7 +512,7 @@ func (m *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.send(true)
 			}
 		case "enter":
-			if !m.busy && !m.pasting {
+			if !m.pasting {
 				return m, m.send(false)
 			}
 		case "left":
@@ -517,6 +563,10 @@ func (m *ui) View() string {
 		m.summaryRows = make(map[int]int)
 	}
 	chat := tui.Chat{SummaryRows: m.summaryRows, Lang: m.Lang, Draft: m.draft, Pos: m.pos, Height: m.height, Offset: m.offset, Images: m.images, Path: m.s.path, WorkingDir: homePath(m.s.workingDir()), Model: m.model, Mode: m.mode, Status: m.status, Transcript: m.transcript}
+	chat.Busy = m.busy
+	if len(m.pendingInput) > 0 && !m.stopped {
+		chat.Status = m.Lang.T("steering", len(m.pendingInput))
+	}
 	if m.contextState.identity == m.contextIdentity() {
 		chat.ContextUsed = m.contextState.previousUsage
 		chat.ContextLimit = m.contextState.limit

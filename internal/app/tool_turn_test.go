@@ -12,9 +12,16 @@ import (
 	"velvet/internal/api"
 
 	"velvet/internal/acf"
+	"velvet/internal/tools"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+// runTools runs a noninteractive fixture with one cancellation scope for
+// both the current tool and the remaining calls.
+func runTools(ctx context.Context, dir string, calls []acf.ToolCall) []tools.Result {
+	return (&toolBatch{calls: calls}).run(ctx, ctx, dir)
+}
 
 // TestReasoningSurvivesReopenAndCopy compares live and restored request items both
 // during a tool exchange and after a completed response.

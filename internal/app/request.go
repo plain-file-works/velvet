@@ -102,9 +102,9 @@ func streamRequest(ctx context.Context, adapter api.Adapter, request api.Request
 	return adapter.Stream(ctx, body, delta)
 }
 
-// respond prepares and streams a chat request. An input overflow before output
-// allows one smaller retry using the same history and the normal summarizer.
-func respond(ctx context.Context, url, key, model, workingDir string, input []api.Message, delta func(streamDelta), state *requestContext) (api.Reply, error) {
+// streamTurn prepares the context under ctx and generates the reply under
+// stream. A steer cancels only stream, including a retry after input overflow.
+func streamTurn(ctx, stream context.Context, url, key, model, workingDir string, input []api.Message, delta func(streamDelta), state *requestContext) (api.Reply, error) {
 	var override *string
 	var effort, protocol, conversationRules string
 	var instructions *string
@@ -132,7 +132,7 @@ func respond(ctx context.Context, url, key, model, workingDir string, input []ap
 	forward := func(d api.Delta) { delta(streamDelta{Delta: d}) }
 	if state == nil {
 		request.Messages = input
-		return streamRequest(ctx, adapter, request, forward)
+		return streamRequest(stream, adapter, request, forward)
 	}
 	// Resolve the limit once for this model and connection. Keep the catalog
 	// value available when the user clears a manual override.
@@ -179,7 +179,7 @@ func respond(ctx context.Context, url, key, model, workingDir string, input []ap
 	var overflow error
 	removed := 0
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := stream.Err(); err != nil {
 			return api.Reply{}, err
 		}
 		recovering := overflow != nil
@@ -206,9 +206,14 @@ func respond(ctx context.Context, url, key, model, workingDir string, input []ap
 			removed += dropped
 		}
 		state.window = window
+		// An input accepted during compaction belongs in the first request
+		// after the checkpoint. Discard the body prepared without that input.
+		if err := stream.Err(); err != nil {
+			return api.Reply{}, err
+		}
 		// The header uses the unscaled model limit for both attempts.
 		delta(streamDelta{estimate: contextEstimate{estimate, state.limit}})
-		result, err := adapter.Stream(ctx, payload, forward)
+		result, err := adapter.Stream(stream, payload, forward)
 		if err == nil {
 			// Keep an estimate paired with the usage of the same completed request.
 			state.previousEstimate = estimate
