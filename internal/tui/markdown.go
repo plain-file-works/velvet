@@ -10,10 +10,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 )
 
-var chatMarkdown = goldmark.New()
+var chatMarkdown = goldmark.New(goldmark.WithExtensions(extension.Table))
 
 // markdownReply renders cleaned assistant text at the available width inside the message margin.
 // Goldmark accepts incomplete fences, so partial responses follow the same path as saved ones.
@@ -32,6 +34,8 @@ func markdownReply(source string, width int) string {
 func markdownBlock(n ast.Node, data []byte, width int) string {
 	width = max(1, width)
 	switch v := n.(type) {
+	case *extast.Table:
+		return markdownTable(v, data, width)
 	case *ast.List:
 		var items []string
 		number := v.Start
